@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perceived Annotator</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a66; --line: #e3e1db;
+    --accent: #2f6f5e; --accent-soft: #e2efe9; --warn: #b7791f; --chip: #efeee9; --sel-ink: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #151614; --panel: #1f201e; --ink: #ecebe6; --muted: #9c9b95; --line: #33342f;
+      --accent: #6cc3a6; --accent-soft: #23372f; --warn: #e0b060; --chip: #2a2b28; --sel-ink: #10201a;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #151614; --panel: #1f201e; --ink: #ecebe6; --muted: #9c9b95; --line: #33342f;
+    --accent: #6cc3a6; --accent-soft: #23372f; --warn: #e0b060; --chip: #2a2b28; --sel-ink: #10201a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--muted); background: var(--panel); }
+
+  .top { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .top h1 { font-size: 14px; margin: 0; font-weight: 600; white-space: nowrap; }
+  .progress { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; height: 16px; min-width: 120px; }
+  .progress i { display: block; border-radius: 2px; background: var(--line); cursor: pointer; }
+  .progress i.partial { background: var(--warn); }
+  .progress i.complete { background: var(--accent); }
+  .progress i.current { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .count { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+  .tbtn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 4px 10px; white-space: nowrap; }
+  .tbtn:hover { border-color: var(--muted); text-decoration: none; }
+  .tbtn.on { background: var(--accent); color: var(--sel-ink); border-color: var(--accent); }
+  .tbtn:disabled { opacity: .4; cursor: default; }
+
+  .app { display: grid; grid-template-columns: minmax(320px, 400px) 1fr minmax(280px, 320px); height: calc(100% - 49px); }
+  .col { overflow: auto; padding: 16px; }
+  .col + .col { border-left: 1px solid var(--line); }
+
+  /* author card (as in the full annotation, without ORCID, photos or search) */
+  .eyebrow { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; font-weight: 600; }
+  .eyebrow:first-child { margin-top: 0; }
+  .name { font-size: 24px; font-weight: 650; line-height: 1.15; margin: 2px 0 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { background: var(--chip); border-radius: 999px; padding: 2px 9px; font-size: 12px; }
+  .orcid { font: 12px ui-monospace, monospace; }
+  .strip { position: relative; height: 38px; margin: 6px 4px 0; }
+  .strip .axis { position: absolute; left: 0; right: 0; top: 14px; height: 2px; background: var(--line); }
+  .strip .dot { position: absolute; top: 8px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--accent); border: 2px solid var(--panel); }
+  .strip .lbl { position: absolute; top: 24px; font-size: 11px; color: var(--muted); transform: translateX(-50%); font-variant-numeric: tabular-nums; }
+  .strip .end { position: absolute; top: 24px; font-size: 11px; color: var(--muted); }
+  .tl { list-style: none; margin: 0; padding: 0; position: relative; }
+  .tl::before { content: ""; position: absolute; left: 21px; top: 8px; bottom: 8px; width: 2px; background: var(--line); }
+  .tl li { position: relative; padding: 0 0 14px 52px; }
+  .tl .yr { position: absolute; left: 0; top: 0; width: 44px; height: 22px; border-radius: 11px; color: var(--sel-ink); font-size: 12px; font-weight: 650; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+  .tl .ttl { font-weight: 550; }
+  .tl .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .tag { font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; border-radius: 4px; padding: 1px 5px; margin-left: 4px; vertical-align: 1px; }
+  .tag.new { background: var(--accent); color: var(--sel-ink); }
+  .tag.old { background: var(--chip); color: var(--muted); }
+  .rank { width: 100%; border-collapse: collapse; }
+  .rank td { padding: 5px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .rank td.n { width: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .rank td.y { text-align: right; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 12px; }
+  .flag { font-size: 16px; margin-right: 4px; }
+  .found-name { margin: 2px 0 8px; font-size: 15px; }
+  .found-name span { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .llm { margin: 4px 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; color: var(--muted); }
+  .llm b { color: var(--ink); font-weight: 600; }
+  .llm .ok { color: var(--accent); font-weight: 600; }
+  .llm .warn { color: var(--warn); font-weight: 600; }
+  .llm .chips { margin-top: 5px; }
+  .photo { display: block; max-width: 100%; max-height: 260px; margin: 6px 0 10px; border-radius: 8px; border: 1px solid var(--line); }
+  .rule { margin-bottom: 14px; padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); font-size: 13px; }
+
+  /* Claude pane */
+  .claude { display: flex; flex-direction: column; height: 100%; padding: 0; }
+  .chat { flex: 1; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; background: var(--panel); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user { background: var(--chip); border-color: transparent; max-height: 140px; overflow: auto; font-size: 12px; color: var(--muted); }
+  .msg .who { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+  .msg ul.ans { margin: 0; padding-left: 18px; white-space: normal; font-size: 15px; line-height: 1.7; }
+  .msg pre { white-space: pre-wrap; background: var(--chip); border-radius: 6px; padding: 8px; font: 12px ui-monospace, monospace; margin: 6px 0; }
+  .msg .evid { white-space: normal; font-size: 13px; margin-top: 6px; }
+  .popnote { padding: 28px; color: var(--muted); }
+  .composer { border-top: 1px solid var(--line); background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .composer textarea { min-height: 70px; max-height: 40vh; font-size: 13px; }
+  .composer textarea.prompt { min-height: 200px; }
+  .crow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .crow .primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+  .crow .note { font-size: 12px; color: var(--muted); margin-left: auto; }
+
+  /* name pass: two Google searches, one above the other */
+  .searches { display: grid; grid-template-rows: 1fr 1fr; height: 100%; padding: 0; }
+  .spane { display: flex; flex-direction: column; min-height: 0; }
+  .spane + .spane { border-top: 3px solid var(--line); }
+  .sbar { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .sbar input { flex: 1; min-width: 0; font: inherit; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+  .spane iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+
+  /* form */
+  .opts { display: flex; flex-direction: column; gap: 5px; }
+  .opts.row { display: grid; grid-template-columns: 1fr 1fr; }
+  .opt { display: flex; align-items: center; gap: 8px; text-align: left; width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); }
+  .opt:hover { border-color: var(--muted); }
+  .opt.on { background: var(--accent); border-color: var(--accent); color: var(--sel-ink); font-weight: 600; }
+  .opt.on kbd { color: var(--sel-ink); border-color: var(--sel-ink); background: transparent; }
+  .opt span { flex: 1; }
+  textarea { width: 100%; min-height: 90px; resize: vertical; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); }
+  .status { margin-top: 10px; font-size: 12px; color: var(--muted); min-height: 18px; }
+  .status.err { color: #c0392b; }
+  .nav { display: flex; gap: 6px; margin-top: 14px; }
+  .nav button { flex: 1; padding: 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); }
+  .nav button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+  .keys { margin-top: 18px; font-size: 12px; color: var(--muted); line-height: 1.9; }
+
+  @media (max-width: 1100px) {
+    .app { grid-template-columns: 1fr; height: auto; }
+    .col + .col { border-left: 0; border-top: 1px solid var(--line); }
+    .claude { height: 70vh; }
+    .top { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<div class="top">
+  <a class="tbtn" href="/" title="Back to the task list">← Tasks</a>
+  <h1 id="title">Perceived</h1>
+  <div class="progress" id="progress"></div>
+  <span class="count" id="count"></span>
+  <button class="tbtn" id="onlyTodo" title="Skip completed authors when navigating">Skip done</button>
+  <button class="tbtn" id="themeBtn" title="Toggle theme">◐</button>
+</div>
+
+<div class="app">
+  <!-- LEFT: name and publication record -->
+  <section class="col" id="card"></section>
+
+  <!-- CENTER: Claude, name associations only, no search -->
+  <section class="col claude" id="claudeCol"></section>
+
+  <!-- RIGHT: annotate -->
+  <section class="col">
+    <div class="rule" id="rule"></div>
+    <div class="eyebrow">Perceived gender</div>
+    <div class="opts row" id="gender"></div>
+    <div class="eyebrow">Perceived ethnicity</div>
+    <div class="opts" id="ethnicity"></div>
+    <div class="nav" style="margin-top:8px"><button id="unknownBoth" title="The name gives no clear indication">No clear indication</button></div>
+    <div class="eyebrow">Notes</div>
+    <textarea id="notes" placeholder="Which part of the name suggests it, doubts…"></textarea>
+    <div class="status" id="status"></div>
+    <div class="nav">
+      <button id="prev">← Prev</button>
+      <button id="next" class="primary">Next →</button>
+    </div>
+    <div class="keys">
+      <kbd>←</kbd> <kbd>→</kbd> navigate &nbsp; <kbd>N</kbd> next to-do<br>
+      <kbd>1</kbd>–<kbd>4</kbd> gender &nbsp; first letter = ethnicity (<kbd>A</kbd>sian, <kbd>W</kbd>hite, <kbd>L</kbd>atino, …)<br>
+      <kbd>/</kbd> notes · <kbd>Esc</kbd> leave notes
+    </div>
+    <div class="keys" id="outfile"></div>
+  </section>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// two passes share this page: 'blind' (the authors with a found label, without the documented evidence) and
+// 'name' (all authors, the name alone)
+const PASS = new URLSearchParams(location.search).get('pass') === 'name' ? 'name' : 'blind';
+const API = `/api/pass/${PASS}`;
+const PASS_TEXT = {
+  blind: { title: (n) => `Perceived, blind · ${n} authors with a found label`,
+    rule: 'Judge as a reader would, from the name, publication record and photo: the gender and ethnicity most commonly associated with this person. Don\'t look the person up. If nothing gives a clear indication, choose unknown.',
+    claude: 'Optional: ask Claude which gender and ethnicity the name suggests. It may search the web to confirm who the person is; pronouns, family words, titles and places of origin in its answers are masked, and only the sites it consulted are listed.' },
+  name: { title: (n) => `Perceived, name only · all ${n} authors`,
+    rule: 'Judge from the <b>name alone</b>: the gender and ethnicity most people would associate with it. The searches are about the names, not the person. If the name gives no clear indication (for example, only initials), choose unknown.' },
+}[PASS];
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(`${PASS}.${k}`); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(`${PASS}.${k}`, JSON.stringify(v)); } catch {} },
+};
+
+let D = null, idx = 0, cur = null, notesTimer = null, onlyTodo = store.get('onlyTodo', false);
+const GENDER_KEYS = ['1', '2', '3', '4'];
+const ETH_PREFIX_KEYS = [['American Indian', 'i'], ['Asian', 'a'], ['Black', 'b'], ['Hispanic', 'l'], ['Middle Eastern', 'm'],
+  ['Native Hawaiian', 'h'], ['White', 'w'], ['Unknown', 'u']];
+const ethKey = (v) => (ETH_PREFIX_KEYS.find(([p]) => v.startsWith(p)) || [])[1] || '';
+const isUnknown = (v) => (v || '').toLowerCase() === 'unknown';
+const unknownOf = (field) => D[field === 'perceived_gender' ? 'gender_options' : 'ethnicity_options'].find(isUnknown) || null;
+const author = () => D.authors[D.order[idx]];
+
+const flag = (cc) => cc ? String.fromCodePoint(...[...cc.toUpperCase()].map(c => 0x1F1A5 + c.charCodeAt(0))) : '';
+const year = (d) => d ? +d.slice(0, 4) : null;
+const regionName = (() => { try { const n = new Intl.DisplayNames(['en'], { type: 'region' }); return cc => { try { return n.of(cc); } catch { return cc; } }; } catch { return cc => cc; } })();
+
+async function init() {
+  D = await (await fetch(`${API}/data`)).json();
+  const saved = store.get('idx', null);
+  idx = saved !== null && saved < D.order.length ? saved : firstTodo(0);
+  $('#title').textContent = PASS_TEXT.title(D.order.length);
+  $('#rule').innerHTML = PASS_TEXT.rule;
+  $('#outfile').innerHTML = `Saving to <code>${esc(D.output_file)}</code> (+ .csv)<br>Annotator: <b>${esc(D.annotator)}</b>`;
+  bindStatic();
+  render();
+}
+
+const statusOf = (id) => {
+  const r = D.annotations[id];
+  return !r ? 'todo' : r.perceived_gender && r.perceived_ethnicity ? 'complete' : 'partial';
+};
+function firstTodo(from) {
+  const n = D.order.length;
+  for (let k = 0; k < n; k++) { const i = (from + k) % n; if (statusOf(D.order[i]) !== 'complete') return i; }
+  return from;
+}
+
+// ---------------------------------------------------------------- render
+function render() {
+  const a = author();
+  store.set('idx', idx);
+  const ann = D.annotations[a.id];
+  cur = { perceived_gender: ann?.perceived_gender ?? null, perceived_ethnicity: ann?.perceived_ethnicity ?? null, notes: ann?.notes ?? '' };
+  renderProgress(); renderCard(a); renderForm();
+  if (PASS === 'name') renderSearches(a); else renderClaude(a);
+  $('#status').textContent = ann ? `Saved · last updated ${new Date(ann.last_updated_at).toLocaleString()}` : 'Not annotated yet';
+  $('#status').className = 'status';
+}
+
+function renderProgress() {
+  const done = D.order.filter(id => statusOf(id) === 'complete').length;
+  $('#progress').innerHTML = D.order.map((id, i) =>
+    `<i class="${statusOf(id)} ${i === idx ? 'current' : ''}" data-i="${i}" title="#${i + 1} — ${statusOf(id)}"></i>`).join('');
+  $('#count').textContent = `#${idx + 1} / ${D.order.length} · ${done} done`;
+}
+
+// name pass: the name the tools saw, nothing else
+function renderNameCard(a) {
+  $('#card').innerHTML = `<div class="eyebrow">Name</div><div class="name" style="font-size:30px">${esc(a.name)}</div>
+    <div class="eyebrow">First name · last name (as the tools split it)</div><div>${esc(a.first_name || '—')} · ${esc(a.last_name || '—')}</div>`;
+}
+
+// name pass: Google searches about the first and the last name (igu=1 lets google.com render inside an iframe)
+function renderSearches(a) {
+  const pane = (q) => `<div class="spane"><div class="sbar"><input value="${esc(q)}" spellcheck="false" aria-label="Search query">
+      <button class="tbtn" data-open title="Open this search in a new tab">↗</button></div>
+    <iframe referrerpolicy="no-referrer" title="Google search"></iframe></div>`;
+  const col = $('#claudeCol');
+  col.className = 'col searches';
+  col.innerHTML = pane(`${a.first_name} gender name`) + pane(`${a.last_name} lastname`);
+  col.querySelectorAll('.spane').forEach(p => {
+    const input = p.querySelector('input'), frame = p.querySelector('iframe');
+    const run = () => { frame.src = `https://www.google.com/search?igu=1&q=${encodeURIComponent(input.value.trim())}`; };
+    input.onkeydown = (e) => { if (e.key === 'Enter') run(); };
+    p.querySelector('[data-open]').onclick = () => window.open(`https://www.google.com/search?q=${encodeURIComponent(input.value.trim())}`, '_blank');
+    run();
+  });
+}
+
+// blind pass: same card as the full annotation, without ORCID, sampling method or search links
+function renderCard(a) {
+  if (PASS === 'name') return renderNameCard(a);
+  const pubs = [...a.publications].sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+  const yrs = pubs.map(p => year(p.date)).filter(Boolean);
+  const newest = Math.max(...yrs), oldest = Math.min(...yrs);
+  const shade = (y) => {
+    const t = newest === oldest ? 1 : 1 - (newest - y) / (newest - oldest);
+    return `color-mix(in srgb, var(--accent) ${Math.round(35 + 65 * t)}%, var(--muted))`;
+  };
+  const lo = oldest - 1, hi = new Date().getFullYear();
+  const pos = (y) => `${((y - lo) / (hi - lo)) * 100}%`;
+  const strip = `<div class="strip"><div class="axis"></div>
+    ${[...new Set(yrs)].sort((x, y) => y - x).map((y, i, arr) => {
+      const gap = (y2) => Math.abs(y - y2) / (hi - lo);
+      const show = i === 0 || arr.slice(0, i).every(y2 => gap(y2) > 0.12);
+      return `<div class="dot" style="left:${pos(y)};background:${shade(y)}" title="${y}"></div>${show ? `<div class="lbl" style="left:${pos(y)}">${y}</div>` : ''}`;
+    }).join('')}
+    <div class="end" style="right:0">today</div></div>`;
+  const tl = pubs.map((p, i) => {
+    const y = year(p.date);
+    const tag = i === 0 ? '<span class="tag new">most recent</span>'
+      : `<span class="tag old">${newest - y ? `${newest - y} yr${newest - y > 1 ? 's' : ''} earlier` : 'same year'}</span>`;
+    return `<li><div class="yr" style="background:${shade(y)}">${y ?? '?'}</div>
+      <div class="ttl">${esc(p.title)}</div>
+      <div class="sub">${esc(p.date)} ${tag}</div>
+      <div class="sub">${p.institution ? `${flag(p.country)} ${esc(p.institution)}${p.country ? ` · ${esc(p.country)}` : ''}` : '<i>Unknown institution</i>'}</div>
+      ${p.doi ? `<div class="sub orcid">${esc(p.doi)}</div>` : ''}</li>`;
+  }).join('');
+  const agg = (key) => {
+    const m = new Map();
+    for (const p of pubs) {
+      const k = p[key]; if (!k) continue;
+      if (!m.has(k)) m.set(k, { k, country: p.country, years: [] });
+      m.get(k).years.push(year(p.date));
+    }
+    return [...m.values()];
+  };
+  const yearsTxt = (ys) => [...new Set(ys)].join(' · ');
+  const insts = agg('institution'), countries = agg('country');
+  const unknownN = pubs.filter(p => !p.institution).length;
+  $('#card').innerHTML = `
+    <div class="name">${esc(a.name)}</div>
+    ${a.found_name ? `<div class="found-name"><span>Full name found online</span>${esc(a.found_name)}</div>` : ''}
+    ${a.image_url ? `<img class="photo" src="${esc(a.image_url)}" alt="Photo found in the full annotation" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'), {className: 'llm', textContent: 'Photo could not be loaded.'}))">` : '<div class="llm">No photo in the full annotation.</div>'}
+    ${llmView(a)}
+    <div class="eyebrow">Alternative names</div>
+    <div class="chips">${a.alternative_names.map(n => `<span class="chip">${esc(n)}</span>`).join('') || '<span>—</span>'}</div>
+    <div class="eyebrow">Activity span</div>${strip}
+    <div class="eyebrow">Top publications · newest first</div>
+    <ol class="tl">${tl}</ol>
+    <div class="eyebrow">Institutions · newest first</div>
+    <table class="rank">${insts.map((x, i) => `<tr><td class="n">${i + 1}</td><td>${flag(x.country)} ${esc(x.k)}</td><td class="y">${yearsTxt(x.years)}</td></tr>`).join('')}
+      ${unknownN ? `<tr><td class="n"></td><td style="color:var(--muted)"><i>Unknown</i> ×${unknownN}</td><td></td></tr>` : ''}</table>
+    <div class="eyebrow">Countries · newest first</div>
+    <table class="rank">${countries.map((x, i) => `<tr><td class="n">${i + 1}</td><td><span class="flag">${flag(x.k)}</span>${esc(regionName(x.k))} <span style="color:var(--muted)">(${esc(x.k)})</span></td><td class="y">${yearsTxt(x.years)}</td></tr>`).join('') || '<tr><td style="color:var(--muted)">—</td></tr>'}</table>`;
+  $('#card').scrollTop = 0;
+}
+
+// who the full-pass Claude research identified: profile domain and the names it used, never its evidence
+function llmView(a) {
+  const c = a.llm;
+  if (!c) return '<div class="llm">No Claude research in the full pass for this author.</div>';
+  const check = { main: '<div class="ok">✓ Its main name matches the full name in your notes</div>',
+    other: '<div class="warn">⚠ Your full name appears in its answers, but it mainly names someone else</div>',
+    none: '<div class="warn">⚠ None of its names matches the full name in your notes</div>' }[c.found_name_match] || '';
+  return `<div class="llm"><b>Claude research (full pass)</b> · ${c.matched_profile ? `matched a profile on ${esc(c.profile_domain)}` : 'no profile matched'}
+    ${c.names.length ? `<div class="chips" title="One chip per person, most mentioned first">${c.names.map(n => `<span class="chip">${esc(n)}</span>`).join('')}</div>` : '<div>No full name in its answers.</div>'}
+    ${check}</div>`;
+}
+
+function renderForm() {
+  const opt = (field, value, key) =>
+    `<button class="opt ${cur[field] === value ? 'on' : ''}" data-f="${field}" data-v="${esc(value)}"><span>${esc(value)}</span><kbd>${key.toUpperCase()}</kbd></button>`;
+  $('#gender').innerHTML = D.gender_options.map((v, i) => opt('perceived_gender', v, GENDER_KEYS[i] ?? '')).join('');
+  $('#ethnicity').innerHTML = D.ethnicity_options.map(v => opt('perceived_ethnicity', v, ethKey(v))).join('');
+  document.querySelectorAll('.opt').forEach(b => b.onclick = () => choose(b.dataset.f, b.dataset.v));
+  $('#notes').value = cur.notes || '';
+}
+
+// ---------------------------------------------------------------- Claude: name associations, no search
+const jsonSpec = () => {
+  const opts = (xs) => xs.filter(x => !isUnknown(x)).map(x => JSON.stringify(x)).join(' | ');
+  return `{"gender": ${opts(D.gender_options)} | null, "ethnicity": ${opts(D.ethnicity_options)} | null, "full_name": "the full name you confirmed, or null", "name_reasoning": "one or two sentences about the name only"}`;
+};
+
+function claudePrompt(a) {
+  const pubs = [...a.publications].sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+  return `I'm collecting reference labels for how physicists' names are perceived, to evaluate tools that infer gender and ethnicity from names.
+
+Below is a physicist who has published in American Physical Society (APS) journals, with their publication record. You may search the web to confirm who the person is and their full name (for example, when only initials are given). Based on name associations, which gender and which ethnicity would a reader most likely associate with this person? You may use the publication record to interpret the name (for example, which language a first name belongs to), but do not base the labels on pronouns, biography, photos, or place of birth. If the name gives no clear indication, say so.
+
+In your answer, refer to the person by name or as "they", and do not mention their gender, place of birth, or nationality.
+
+Name: ${a.name}${a.found_name ? `\nFull name (found online): ${a.found_name}` : ''}
+Alternative names: ${a.alternative_names.join('; ') || '—'}
+APS publications (newest first):
+${pubs.map(p => `- ${p.date || '?'} · "${p.title}" · ${p.institution || 'unknown institution'}${p.country ? ` (${regionName(p.country)})` : ''}`).join('\n')}
+
+End your answer with a JSON block in exactly this format. Gender is one of male, female, neutral (a name used about equally for men and women); ethnicity uses the US Census race/ethnicity categories. If the name gives no clear indication, use null. The reasoning must refer only to the name, in the form "The first name … is usually …; the surname … is usually …, so …":
+\`\`\`json
+${jsonSpec()}
+\`\`\``;
+}
+
+// only the parsed labels and the name reasoning are shown: never the full answer
+function answerOf(j) {
+  if (!j) return null;
+  const label = (v, field, opts) => opts.includes(v) ? v : v === null ? unknownOf(field) : null;
+  return { perceived_gender: label(j.gender, 'perceived_gender', D.gender_options),
+    perceived_ethnicity: label(j.ethnicity, 'perceived_ethnicity', D.ethnicity_options), reasoning: j.name_reasoning || '' };
+}
+// follow-up answers are shown as text; the server has already masked gendered pronouns and titles ([they], [title])
+function md(t) {
+  return esc(t)
+    .replace(/```(?:\w+)?\n?([\s\S]*?)```/g, (_, c) => `<pre>${c.trim()}</pre>`)
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+}
+function answerView(m) {
+  const s = answerOf(m.answer);
+  const sites = m.sources.length ? `<div class="evid" style="color:var(--muted)">Sites consulted: ${[...new Set(m.sources.map(x => x.title))].map(esc).join(' · ')}</div>` : '';
+  if (!s) return md(m.text) + sites;
+  return `<ul class="ans"><li><b>gender:</b> ${esc(s.perceived_gender || '—')}</li><li><b>ethnicity:</b> ${esc(s.perceived_ethnicity || '—')}</li>
+    ${m.answer.full_name ? `<li><b>full name:</b> ${esc(m.answer.full_name)}</li>` : ''}</ul>
+    ${s.reasoning ? `<div class="evid">${esc(s.reasoning)}</div>` : ''}${sites}`;
+}
+
+const claudeBusy = new Set(), claudeStopped = new Set();
+async function renderClaude(a, chat) {
+  const col = $('#claudeCol');
+  if (!chat) {
+    col.innerHTML = '<div class="popnote">Loading…</div>';
+    try { chat = await (await fetch(`${API}/claude/${encodeURIComponent(a.id)}`)).json(); } catch { chat = { messages: [] }; }
+    if (author().id !== a.id) return;
+  }
+  const started = chat.messages.length > 0, busy = claudeBusy.has(a.id), api = D.claude_api;
+  const last = [...chat.messages].reverse().find(m => m.role === 'assistant');
+  const sug = last ? answerOf(last.answer) : null;
+  col.innerHTML = `<div class="chat" id="chat">${started ? chat.messages.map(m => `<div class="msg ${m.role}">
+      <div class="who">${m.role === 'user' ? 'You' : `Claude · ${esc(chat.model || '')}`}</div>${m.role === 'user' ? esc(m.text) : answerView(m)}</div>`).join('')
+      : `<div class="popnote">${PASS_TEXT.claude}${api ? '' : '<br>API not available: ' + esc(D.claude_error)}</div>`}
+      ${busy ? '<div class="popnote">Claude is answering…</div>' : ''}</div>
+    <div class="composer">
+      <textarea id="claudeText" class="${started ? '' : 'prompt'}" spellcheck="false" placeholder="Follow-up question…"></textarea>
+      <div class="crow">
+        <button class="tbtn primary" id="claudeAsk" ${api && !busy ? '' : 'disabled'}>${started ? 'Send' : 'Ask Claude'}</button>
+        ${busy ? '<button class="tbtn" id="claudeStop">■ Stop</button>' : ''}
+        ${sug ? '<button class="tbtn" id="claudeApply">Apply suggestion</button>' : ''}
+        ${started ? '<button class="tbtn" id="claudeReset">Restart</button>' : ''}
+        <span class="note" id="claudeNote"></span>
+      </div>
+    </div>`;
+  const ta = $('#claudeText');
+  if (!started) ta.value = claudePrompt(a);
+  $('#chat').scrollTop = $('#chat').scrollHeight;
+  $('#claudeAsk').onclick = () => { if (ta.value.trim()) askClaude(a, { text: ta.value.trim() }); };
+  if (busy) $('#claudeStop').onclick = () => stopClaude(a);
+  if (sug) $('#claudeApply').onclick = () => applySuggestion(sug);
+  if (started) $('#claudeReset').onclick = () => { if (confirm('Delete this Claude transcript?')) askClaude(a, { reset: true }); };
+}
+
+async function stopClaude(a) {
+  claudeStopped.add(a.id);
+  $('#claudeStop').disabled = true;
+  try { await fetch(`${API}/claude/${encodeURIComponent(a.id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"stop":true}' }); } catch {}
+}
+
+async function askClaude(a, body) {
+  claudeBusy.add(a.id); claudeStopped.delete(a.id);
+  if (author().id === a.id) renderClaude(a);
+  let chat = null, err = null;
+  try {
+    const r = await fetch(`${API}/claude/${encodeURIComponent(a.id)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    chat = j;
+  } catch (e) { err = e.message; }
+  claudeBusy.delete(a.id);
+  const stopped = claudeStopped.delete(a.id);
+  if (author().id !== a.id) return;
+  await renderClaude(a, chat || undefined);
+  if (stopped && body.text) { $('#claudeText').value = body.text; $('#claudeNote').textContent = 'Stopped. The question was not saved'; }
+  if (err) { $('#claudeNote').textContent = `Error: ${err}`; if (body.text) $('#claudeText').value = body.text; }
+}
+
+function applySuggestion(sug) {
+  for (const k of ['perceived_gender', 'perceived_ethnicity']) if (sug[k]) cur[k] = sug[k];
+  const line = `[Claude] ${sug.reasoning}`.trim();
+  if (sug.reasoning && !(cur.notes || '').includes(line)) cur.notes = [cur.notes, line].filter(Boolean).join('\n');
+  renderForm(); save();
+  $('#claudeNote').textContent = 'Applied';
+}
+
+// ---------------------------------------------------------------- save
+function choose(field, value) {
+  cur[field] = cur[field] === value ? null : value;  // click again to unset
+  renderForm(); save();
+}
+function unknownBoth() {
+  cur.perceived_gender = unknownOf('perceived_gender'); cur.perceived_ethnicity = unknownOf('perceived_ethnicity');
+  renderForm(); save();
+}
+
+async function save() {
+  const a = author();
+  if (!cur.perceived_gender && !cur.perceived_ethnicity && !(cur.notes || '').trim() && !D.annotations[a.id]) return;
+  const st = $('#status');
+  st.textContent = 'Saving…'; st.className = 'status';
+  try {
+    const r = await fetch(`${API}/annotations/${encodeURIComponent(a.id)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cur) });
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+    D.annotations[a.id] = await r.json();
+    if (author().id === a.id) st.textContent = `Saved ✓ ${new Date().toLocaleTimeString()} · ${D.annotations[a.id].status}`;
+    renderProgress();
+  } catch (e) {
+    st.textContent = `Save failed: ${e.message} — is the server running?`; st.className = 'status err';
+  }
+}
+async function flushNotes() { if (notesTimer) { clearTimeout(notesTimer); notesTimer = null; await save(); } }
+
+async function go(i) { await flushNotes(); idx = (i + D.order.length) % D.order.length; render(); }
+function step(d) {
+  let i = idx;
+  for (let k = 0; k < D.order.length; k++) {
+    i = (i + d + D.order.length) % D.order.length;
+    if (!onlyTodo || statusOf(D.order[i]) !== 'complete') break;
+  }
+  go(i);
+}
+
+// ---------------------------------------------------------------- wiring
+function bindStatic() {
+  $('#progress').onclick = (e) => { if (e.target.dataset.i) go(+e.target.dataset.i); };
+  $('#prev').onclick = () => step(-1);
+  $('#next').onclick = () => step(1);
+  $('#unknownBoth').onclick = unknownBoth;
+  $('#notes').oninput = () => {
+    cur.notes = $('#notes').value;
+    clearTimeout(notesTimer);
+    notesTimer = setTimeout(() => { notesTimer = null; save(); }, 600);
+  };
+  $('#notes').onblur = flushNotes;
+
+  const tb = $('#onlyTodo');
+  const syncTodo = () => tb.classList.toggle('on', onlyTodo);
+  tb.onclick = () => { onlyTodo = !onlyTodo; store.set('onlyTodo', onlyTodo); syncTodo(); };
+  syncTodo();
+
+  try { const t = localStorage.getItem('annot.theme'); if (t) document.documentElement.dataset.theme = JSON.parse(t); } catch {}
+  $('#themeBtn').onclick = () => {
+    const dark = document.documentElement.dataset.theme
+      ? document.documentElement.dataset.theme === 'dark'
+      : matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.dataset.theme = dark ? 'light' : 'dark';
+    try { localStorage.setItem('annot.theme', JSON.stringify(document.documentElement.dataset.theme)); } catch {}
+  };
+
+  document.addEventListener('keydown', (e) => {
+    const typing = ['TEXTAREA', 'INPUT'].includes(document.activeElement.tagName);
+    if (e.key === 'Escape' && typing) { document.activeElement.blur(); return; }
+    if (typing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const k = e.key.toLowerCase(), gi = GENDER_KEYS.indexOf(e.key);
+    const eth = D.ethnicity_options.find(v => ethKey(v) === k);
+    if (gi >= 0 && D.gender_options[gi]) choose('perceived_gender', D.gender_options[gi]);
+    else if (eth) choose('perceived_ethnicity', eth);
+    else if (e.key === 'ArrowRight') step(1);
+    else if (e.key === 'ArrowLeft') step(-1);
+    else if (k === 'n') go(firstTodo((idx + 1) % D.order.length));
+    else if (e.key === '/') { e.preventDefault(); $('#notes').focus(); }
+    else return;
+    e.preventDefault();
+  });
+  window.addEventListener('beforeunload', () => {
+    if (!notesTimer) return;
+    navigator.sendBeacon(`${API}/annotations/${encodeURIComponent(author().id)}`,
+      new Blob([JSON.stringify(cur)], { type: 'application/json' }));
+  });
+}
+
+init().catch(e => { document.body.innerHTML = `<p style="padding:2rem">Could not load data: ${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>

@@ -13,6 +13,13 @@ tqdm.pandas()
 ############################################################################################################
 
 def choose_ethnicity(row, col_k1, col_k2):
+    # TODO 
+    # The fallback to col_k2 (ethnicolr) never fires,
+    # because missing col_k1 (DemographicX) labels are already filled with constants.UNKNOWN_STR ('Unknown')
+    # before this check, and pd.notna('Unknown') is True. So 'ethnicity' == 'ethnicity_dx' for all authors.
+    # Fix: treat UNKNOWN_STR as missing (e.g. `if pd.notna(row[col_k1]) and row[col_k1] != constants.UNKNOWN_STR`).
+    # Fixing it changes the gender labels, since gender assignment depends on ethnicity (ETHNICITIES_TO_PREDICT_GENDER).
+    
     if pd.notna(row[col_k1]):
         return row[col_k1]
     else:

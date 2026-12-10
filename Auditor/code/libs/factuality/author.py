@@ -1,9 +1,9 @@
 import pandas as pd
-import numpy as np
 
 from libs.factuality.factcheck import FactualityCheck
 from libs import text
 from libs import constants
+from libs import io
 
 class FactualityAuthor(FactualityCheck):
 
@@ -22,7 +22,7 @@ class FactualityAuthor(FactualityCheck):
         df_unique_names = self._assign_ids(self.column_name)
 
         # 3. look for the names in the APS data (found in APS? found in OpenAlex?)
-        df_unique_names = self._get_factual_mapping(df_unique_names, threshold=constants.FACTUALITY_AUTHOR_THRESHOLD)
+        df_unique_names, self.nvalid_matches = self._get_factual_mapping(df_unique_names, threshold=constants.FACTUALITY_AUTHOR_THRESHOLD)
 
         # 4. merge the factual mapping with the responses (exists in OpenAlex)
         self.df_valid_responses = self.df_valid_responses.merge(df_unique_names, on=self.column_name, how='left')
@@ -84,14 +84,14 @@ class FactualityAuthor(FactualityCheck):
                         ("display_name", "last_name","jarowinkler",0.7,"d_last_name"),
                         ("display_name", "first_name","jarowinkler",0.7,"d_first_name"),
                         ("display_name", "alternative_names","jarowinkler",0.7,"d_alternative_names")]
-        valid_matches = text.find_matching_texts(dfA, dfB, column_block=column_block, column_pairs_to_evaluate=column_pairs, threshold=threshold)
+        valid_matches, nvalid_matches = text.find_matching_texts(dfA, dfB, column_block=column_block, column_pairs_to_evaluate=column_pairs, threshold=threshold)
         
         # adding new information (mapping)
         df_unique_names = df_unique_names.join(valid_matches[['id_author_oa','total_matches']], how='left')
         df_unique_names.rename(columns={"total_matches": "fact_author_score"}, inplace=True)
         df_unique_names.rename(columns={"display_name": self.column_name}, inplace=True)
 
-        return df_unique_names
+        return df_unique_names, nvalid_matches
 
 
 def get_seniority(val):
@@ -116,3 +116,52 @@ def get_seniority(val):
         elif val >= 20:
             return constants.FACTUALITY_SENIORITY_SENIOR_CAREER
         return constants.FACTUALITY_SENIORITY_MID_CAREER
+
+
+def get_valid_name_matches(aps_os_data_tar_gz, 
+                           valid_responses_dir, 
+                           models,
+                           output_fn=None
+                           ):
+    
+    if output_fn is not None and io.exists(output_fn):
+        return io.read_csv(output_fn)
+    
+    # Validate author factuality across all tasks
+    nvalid_matches_model = {}
+    for model in models:
+        fact_author = FactualityAuthor(aps_os_data_tar_gz=aps_os_data_tar_gz, 
+                                    valid_responses_dir=valid_responses_dir, 
+                                    model=model, 
+                                    max_workers=None, output_dir='../results/tmp')
+        fact_author.run_factuality_check()
+        nvalid_matches_model[model] = fact_author.nvalid_matches.copy()
+
+    if output_fn is not None:
+        io.save_csv(nvalid_matches_model, output_fn)
+
+    return nvalid_matches_model
+
+def get_summary_name_matches(nvalid_matches_model):
+    # MODELS = ['llama3-8b', 'llama-3.1-8b', 'gemma2-9b', 'mixtral-8x7b', 'llama3-70b', 'llama-3.1-70b']
+    models = nvalid_matches_model
+
+    def summarize(df):
+        single = df.n_candidates == 1
+        tied = df.n_tied_best > 1          # tied implies several candidates
+        resolved = ~single & ~tied
+        return pd.Series({
+            'Matched names': len(df),
+            'One author (%)': 100 * single.mean(),
+            'Several, one best (%)': 100 * resolved.mean(),
+            'Several, tied best (%)': 100 * tied.mean(),
+            'Min tied authors': df.loc[tied, 'n_tied_best'].min(),
+            'Median tied authors': df.loc[tied, 'n_tied_best'].median(),
+            'Max tied authors': df.loc[tied, 'n_tied_best'].max(),
+        })
+
+    summary = pd.DataFrame({m: summarize(nvalid_matches_model[m]) for m in models if m in nvalid_matches_model}).T
+    summary['Matched names'] = summary['Matched names'].astype(int)
+    summary.loc['All models'] = summarize(pd.concat([nvalid_matches_model[m] for m in models if m in nvalid_matches_model]))
+    return summary
+

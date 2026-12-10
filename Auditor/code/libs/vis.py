@@ -937,3 +937,38 @@ def plot_gt_demographics(df_gt_stats, attribute, fn=None, **kwargs):
 
     # Layout adjustments
     _finish_plot(fig, fn)
+
+def plot_share_matched_names(summary, models=None, fn=None):
+    cols = ['One author (%)', 'Several, one best (%)', 'Several, tied best (%)']
+    labels = ['One matching author', 'Several, one best', 'Several, tied best']
+    colors = ['#c6dbef', '#6baed6', '#08519c']   # one hue, light -> dark = less -> more ambiguous
+
+    models = summary.index if models is None else models
+    data = summary.loc[[m for m in models if m in summary.index], cols]
+    y = np.arange(len(data))
+    left = np.zeros(len(data))
+
+    fig, ax = plt.subplots(figsize=(8, 3))
+    for c, lab, col in zip(cols, labels, colors):
+        v = data[c].values
+        ax.barh(y, v, left=left, height=0.7, color=col, edgecolor='white', linewidth=2, label=lab)
+        for yi, (l, w) in enumerate(zip(left, v)):
+            if w >= 5:   # label only segments wide enough to read
+                ax.text(l + w / 2, yi, f'{w:.0f}', ha='center', va='center', fontsize=10,
+                        color='white' if col == colors[-1] else '#1a1a1a')
+        left += v
+
+    ax.set_yticks(y, data.index)
+    ax.invert_yaxis()
+    ax.set_xlim(0, 100)
+    ax.set_xlabel('Share of matched names (%)')
+    ax.spines[['top', 'right', 'left']].set_visible(False)
+    ax.tick_params(axis='y', length=0)
+    ax.legend(ncol=3, loc='lower center', bbox_to_anchor=(0.5, 1.0), frameon=False, fontsize=10)
+    fig.tight_layout()
+
+    if fn is not None:
+        fig.savefig(fn, bbox_inches='tight')
+    
+    plt.show()
+    plt.close()

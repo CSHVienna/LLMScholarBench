@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Author Annotator</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a66; --line: #e3e1db;
+    --accent: #2f6f5e; --accent-soft: #e2efe9; --warn: #b7791f; --warn-soft: #fbf1dd;
+    --chip: #efeee9; --sel-ink: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #151614; --panel: #1f201e; --ink: #ecebe6; --muted: #9c9b95; --line: #33342f;
+      --accent: #6cc3a6; --accent-soft: #23372f; --warn: #e0b060; --warn-soft: #3a2f1c;
+      --chip: #2a2b28; --sel-ink: #10201a;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #151614; --panel: #1f201e; --ink: #ecebe6; --muted: #9c9b95; --line: #33342f;
+    --accent: #6cc3a6; --accent-soft: #23372f; --warn: #e0b060; --warn-soft: #3a2f1c;
+    --chip: #2a2b28; --sel-ink: #10201a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--muted); background: var(--panel); }
+
+  /* ---------- top bar ---------- */
+  .top { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .top h1 { font-size: 14px; margin: 0; font-weight: 600; white-space: nowrap; }
+  .progress { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; height: 16px; min-width: 120px; }
+  .progress i { display: block; border-radius: 2px; background: var(--line); cursor: pointer; position: relative; }
+  .progress i.partial { background: var(--warn); }
+  .progress i.complete { background: var(--accent); }
+  .progress i.current { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .count { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+  .tbtn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 4px 10px; white-space: nowrap; }
+  .tbtn:hover { border-color: var(--muted); }
+  .tbtn.on { background: var(--accent); color: var(--sel-ink); border-color: var(--accent); }
+
+  /* ---------- layout ---------- */
+  .app { display: grid; grid-template-columns: minmax(320px, 400px) 1fr minmax(280px, 320px); height: calc(100% - 49px); }
+  .col { overflow: auto; padding: 16px; }
+  .col + .col { border-left: 1px solid var(--line); }
+  .search { padding: 0; display: flex; flex-direction: column; }
+
+  /* ---------- author card ---------- */
+  .eyebrow { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; font-weight: 600; }
+  .eyebrow:first-child { margin-top: 0; }
+  .name { font-size: 24px; font-weight: 650; line-height: 1.15; margin: 2px 0 6px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; }
+  .chip { background: var(--chip); border-radius: 999px; padding: 2px 9px; font-size: 12px; color: var(--ink); }
+  .chip.accent { background: var(--accent-soft); color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip.click { cursor: pointer; border: 1px solid transparent; }
+  .chip.click:hover { border-color: var(--muted); }
+  .orcid { font: 12px ui-monospace, monospace; }
+
+  /* recency strip: years on an axis */
+  .strip { position: relative; height: 38px; margin: 6px 4px 0; }
+  .strip .axis { position: absolute; left: 0; right: 0; top: 14px; height: 2px; background: var(--line); }
+  .strip .dot { position: absolute; top: 8px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--accent); border: 2px solid var(--panel); }
+  .strip .lbl { position: absolute; top: 24px; font-size: 11px; color: var(--muted); transform: translateX(-50%); font-variant-numeric: tabular-nums; }
+  .strip .end { position: absolute; top: 24px; font-size: 11px; color: var(--muted); }
+
+  /* publication timeline, newest first */
+  .tl { list-style: none; margin: 0; padding: 0; position: relative; }
+  .tl::before { content: ""; position: absolute; left: 21px; top: 8px; bottom: 8px; width: 2px; background: var(--line); }
+  .tl li { position: relative; padding: 0 0 14px 52px; }
+  .tl .yr { position: absolute; left: 0; top: 0; width: 44px; height: 22px; border-radius: 11px; color: var(--sel-ink); font-size: 12px; font-weight: 650; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+  .tl .ttl { font-weight: 550; }
+  .tl .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .tag { font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; border-radius: 4px; padding: 1px 5px; margin-left: 4px; vertical-align: 1px; }
+  .tag.new { background: var(--accent); color: var(--sel-ink); }
+  .tag.old { background: var(--chip); color: var(--muted); }
+
+  .rank { width: 100%; border-collapse: collapse; }
+  .rank td { padding: 5px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .rank td.n { width: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .rank td.y { text-align: right; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 12px; }
+  .flag { font-size: 16px; margin-right: 4px; }
+
+  /* ---------- search ---------- */
+  .qbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .qbar input { flex: 1; min-width: 180px; font: inherit; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: var(--panel); padding: 4px 10px; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--accent); color: var(--sel-ink); }
+  .qhelpers { display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); align-items: center; }
+  .frames { flex: 1; display: grid; min-height: 0; }
+  .frames.both { grid-template-rows: 1fr 1fr; }
+  .pane { position: relative; min-height: 0; }
+  .frames iframe { width: 100%; height: 100%; border: 0; background: #fff; display: block; }
+  .frames.both .pane + .pane { border-top: 3px solid var(--line); }
+  .reset { position: absolute; right: 18px; bottom: 10px; z-index: 1; border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 3px 10px; font-size: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+  .reset:hover { border-color: var(--muted); }
+  .hint { margin-left: auto; }
+  .popnote { padding: 28px; color: var(--muted); }
+
+  /* ---------- Claude pane ---------- */
+  .search.claude #q, .search.claude #openWeb, .search.claude #openImg, .search.claude .qhelpers { display: none; }
+  .claude { display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+  .chat { flex: 1; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; background: var(--panel); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user { background: var(--chip); border-color: transparent; max-height: 140px; overflow: auto; font-size: 12px; color: var(--muted); }
+  .msg pre { white-space: pre-wrap; background: var(--chip); border-radius: 6px; padding: 8px; font: 12px ui-monospace, monospace; margin: 6px 0; }
+  .msg .who { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; white-space: normal; }
+  .msg ul.ans { margin: 0; padding-left: 18px; white-space: normal; font-size: 15px; line-height: 1.7; }
+  .msg .evid { white-space: normal; font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .msg details { white-space: normal; margin-top: 8px; font-size: 12px; }
+  .msg details summary { cursor: pointer; color: var(--muted); }
+  .msg details > :not(summary) { white-space: pre-wrap; }
+  .msg .srch, .msg .srcs { white-space: normal; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .msg .srcs a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .composer { border-top: 1px solid var(--line); background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .composer textarea { min-height: 70px; max-height: 40vh; font-size: 13px; }
+  .composer textarea.prompt { min-height: 220px; }
+  .crow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .crow .primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+  .crow .tbtn:disabled { opacity: .4; cursor: default; }
+  .crow .note { font-size: 12px; color: var(--muted); margin-left: auto; }
+
+  /* ---------- annotation ---------- */
+  .opts { display: flex; flex-direction: column; gap: 5px; }
+  .opt { display: flex; align-items: center; gap: 8px; text-align: left; width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); }
+  .opt:hover { border-color: var(--muted); }
+  .opt.on { background: var(--accent); border-color: var(--accent); color: var(--sel-ink); font-weight: 600; }
+  .opt.on kbd { color: var(--sel-ink); border-color: var(--sel-ink); background: transparent; }
+  .opt span { flex: 1; }
+  .opts.row { display: grid; grid-template-columns: 1fr 1fr; }
+  .opts.row .opt { justify-content: center; }
+  .opts.row .opt span { flex: 0 1 auto; }
+  .url { display: flex; gap: 6px; }
+  .url input { flex: 1; min-width: 0; font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); }
+  .url a { display: grid; place-items: center; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; }
+  .url a.off { pointer-events: none; opacity: .35; }
+  .preview { margin-top: 6px; max-width: 100%; max-height: 160px; border-radius: 7px; border: 1px solid var(--line); display: none; }
+  textarea { width: 100%; min-height: 110px; resize: vertical; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink); }
+  .basis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 6px; }
+  .basis button { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 12px; }
+  .basis button:hover { border-color: var(--muted); }
+  .basis button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+  .basis button.on kbd { color: var(--bg); border-color: var(--bg); background: transparent; }
+  .basis-lbl { font-size: 11px; color: var(--muted); margin-top: 6px; }
+  .status { margin-top: 10px; font-size: 12px; color: var(--muted); min-height: 18px; }
+  .status.err { color: #c0392b; }
+  .nav { display: flex; gap: 6px; margin-top: 14px; }
+  .nav button { flex: 1; padding: 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); }
+  .nav button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+  .keys { margin-top: 18px; font-size: 12px; color: var(--muted); line-height: 1.9; }
+  .clear { font-size: 11px; color: var(--muted); background: none; border: 0; padding: 0; margin-left: 6px; text-decoration: underline; text-transform: none; letter-spacing: 0; }
+
+  /* ---------- start screen ---------- */
+  .chooser { max-width: 720px; margin: 8vh auto; padding: 0 16px; }
+  .chooser h2 { font-size: 22px; margin: 0 0 6px; }
+  .chooser p { color: var(--muted); margin: 0 0 22px; }
+  .choice { display: block; width: 100%; text-align: left; padding: 16px 18px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .choice:hover { border-color: var(--muted); }
+  .choice b { display: block; font-size: 16px; margin-bottom: 3px; }
+  .choice span { color: var(--muted); font-size: 13px; }
+
+  @media (max-width: 1100px) {
+    .app { grid-template-columns: 1fr; height: auto; }
+    .col + .col { border-left: 0; border-top: 1px solid var(--line); }
+    .search { height: 80vh; }
+    .top { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<div class="top">
+  <a class="tbtn" href="/" title="Back to the task list">← Tasks</a>
+  <h1>Author annotator</h1>
+  <div class="progress" id="progress"></div>
+  <span class="count" id="count"></span>
+  <button class="tbtn" id="onlyTodo" title="Skip completed authors when navigating">Skip done</button>
+  <button class="tbtn" id="themeBtn" title="Toggle theme">◐</button>
+</div>
+
+<div class="app">
+  <!-- LEFT: who is this? -->
+  <section class="col" id="card"></section>
+
+  <!-- CENTER: search -->
+  <section class="col search" id="searchCol">
+    <div class="qbar">
+      <input id="q" spellcheck="false" aria-label="Search query">
+      <div class="seg" id="modeSeg">
+        <button data-mode="web">Web</button>
+        <button data-mode="images">Images</button>
+        <button data-mode="both">Both</button>
+        <button data-mode="popup" title="Use separate browser windows that follow along">Popup</button>
+        <button data-mode="claude" title="Ask Claude to research this author">Claude</button>
+      </div>
+      <button class="tbtn" id="openWeb" title="Open web search in a new tab">↗ Web</button>
+      <button class="tbtn" id="openImg" title="Open image search in a new tab">↗ Img</button>
+    </div>
+    <div class="qhelpers" id="qhelpers"></div>
+    <div class="frames" id="frames"></div>
+  </section>
+
+  <!-- RIGHT: annotate -->
+  <section class="col">
+    <div class="eyebrow">Inferred gender</div>
+    <div class="opts row" id="gender"></div>
+    <div class="basis-lbl">Gender based on</div>
+    <div class="basis" id="gender_basis"></div>
+    <div class="eyebrow">Inferred ethnicity</div>
+    <div class="opts" id="ethnicity"></div>
+    <div class="basis-lbl">Ethnicity based on</div>
+    <div class="basis" id="ethnicity_basis"></div>
+    <div class="nav" style="margin-top:8px"><button id="cantTellBoth" title="Set both to unknown / can't tell">Can't tell either</button></div>
+    <div class="eyebrow">Profile URL <span style="text-transform:none;letter-spacing:0;font-weight:400">· where you found the person</span></div>
+    <div class="url"><input id="profile_url" type="url" placeholder="https://… (profile, homepage)" spellcheck="false"><a id="profile_urlGo" target="_blank" rel="noopener" title="Open">↗</a></div>
+    <div class="eyebrow">Image URL</div>
+    <div class="url"><input id="image_url" type="url" placeholder="https://… (photo URL)" spellcheck="false"><a id="image_urlGo" target="_blank" rel="noopener" title="Open">↗</a></div>
+    <img class="preview" id="imagePreview" alt="Image preview" referrerpolicy="no-referrer">
+    <div class="eyebrow">Notes</div>
+    <textarea id="notes" placeholder="Sources, doubts, why…"></textarea>
+    <div class="status" id="status"></div>
+    <div class="nav">
+      <button id="prev">← Prev</button>
+      <button id="next" class="primary">Next →</button>
+    </div>
+    <div class="keys">
+      <kbd>←</kbd> <kbd>→</kbd> navigate &nbsp; <kbd>N</kbd> next to-do<br>
+      <kbd>1</kbd>–<kbd>4</kbd> gender &nbsp; <kbd>F</kbd> <kbd>P</kbd> <kbd>C</kbd> gender based on<br>
+      first letter = ethnicity (<kbd>A</kbd>sian, <kbd>W</kbd>hite, <kbd>L</kbd>atino, …) &nbsp; <kbd>⇧F</kbd> <kbd>⇧P</kbd> <kbd>⇧C</kbd> ethnicity based on<br>
+      <kbd>⇧W</kbd> web · <kbd>⇧I</kbd> images · <kbd>⇧B</kbd> both · <kbd>⇧A</kbd> Claude &nbsp; <kbd>/</kbd> notes · <kbd>Esc</kbd> leave notes
+    </div>
+    <div class="keys" id="outfile"></div>
+  </section>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('annot.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('annot.' + k, JSON.stringify(v)); } catch {} },
+};
+
+let D = null, idx = 0, cur = null, notesTimer = null;
+let mode = store.get('mode', 'both'), onlyTodo = store.get('onlyTodo', false), extraQ = '';
+const TEXT_FIELDS = ['profile_url', 'image_url', 'notes'];
+const GENDER_KEYS = ['1', '2', '3', '4'];
+// ethnicity key = first letter (L for Latino; H for Native Hawaiian, since N = next to-do)
+const ETH_PREFIX_KEYS = [['American Indian', 'i'], ['Asian', 'a'], ['Black', 'b'], ['Hispanic', 'l'], ['Middle Eastern', 'm'],
+  ['Native Hawaiian', 'h'], ['White', 'w'], ['Unknown', 'u']];
+const ethKey = (v) => (ETH_PREFIX_KEYS.find(([p]) => v.startsWith(p)) || [])[1] || '';
+const BASES = [['found', 'Found', 'f'], ['perceived', 'Perceived', 'p'], ['cant_tell', "Can't tell", 'c']];
+const BASIS_OF = { inferred_gender: 'gender_basis', inferred_ethnicity: 'ethnicity_basis' };
+const LABEL_OF = { gender_basis: 'inferred_gender', ethnicity_basis: 'inferred_ethnicity' };
+const isUnknown = (v) => (v || '').toLowerCase() === 'unknown';
+const unknownOf = (field) => D[field === 'inferred_gender' ? 'gender_options' : 'ethnicity_options'].find(isUnknown) || null;
+const payloadOf = () => cur;
+const popups = {};
+
+const flag = (cc) => cc ? String.fromCodePoint(...[...cc.toUpperCase()].map(c => 0x1F1A5 + c.charCodeAt(0))) : '';
+const year = (d) => d ? +d.slice(0, 4) : null;
+const regionName = (() => { try { const n = new Intl.DisplayNames(['en'], { type: 'region' }); return cc => { try { return n.of(cc); } catch { return cc; } }; } catch { return cc => cc; } })();
+
+// start screen: the full annotation (this page) or one of the perceived passes (perceived.html)
+async function showChooser() {
+  let n = { n_all: '?', n_found: '?', n_done: { blind: 0, name: 0 } };
+  try { n = await (await fetch('/api/sets')).json(); } catch {}
+  document.body.innerHTML = `<div class="chooser">
+    <h2>Author annotator</h2>
+    <p>Choose a task. Perceived passes are saved separately and never change the full annotations.</p>
+    <button class="choice" data-go="/?task=full"><b>Full annotation</b>
+      <span>Profile, publications, web and image search, Claude research. All ${n.n_all} authors.</span></button>
+    <button class="choice" data-go="/perceived.html?pass=blind"><b>Perceived, blind · ${n.n_found} authors with a found label</b>
+      <span>Name, publication record and photo, without the documented evidence (profile pages, notes, labels from the
+        full annotation). ${n.n_done.blind} of ${n.n_found} done.</span></button>
+    <button class="choice" data-go="/perceived.html?pass=name"><b>Perceived, name only · all ${n.n_all} authors</b>
+      <span>Only the name the inference tools saw (the longest name variant), nothing else. ${n.n_done.name} of ${n.n_all} done.</span></button>
+  </div>`;
+  document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { location.href = b.dataset.go; });
+}
+
+async function init() {
+  if (new URLSearchParams(location.search).get('task') !== 'full') { await showChooser(); return; }
+  D = await (await fetch('/api/data')).json();
+  const saved = store.get('idx', null);
+  idx = saved !== null && saved < D.authors.length ? saved : firstTodo(0);
+  $('#outfile').innerHTML = `Saving to <code>${esc(D.output_file)}</code> (+ .csv)<br>Annotator: <b>${esc(D.annotator)}</b>`;
+  bindStatic();
+  render();
+}
+
+// complete = both labels and both bases (records made before the bases existed show as partial)
+const statusOf = (a) => {
+  const r = D.annotations[a.id];
+  if (!r) return 'todo';
+  return r.inferred_gender && r.inferred_ethnicity && r.gender_basis && r.ethnicity_basis ? 'complete' : 'partial';
+};
+function firstTodo(from) {
+  const n = D.authors.length;
+  for (let k = 0; k < n; k++) { const i = (from + k) % n; if (statusOf(D.authors[i]) !== 'complete') return i; }
+  return from;
+}
+
+// ---------------------------------------------------------------- render
+function render() {
+  const a = D.authors[idx];
+  store.set('idx', idx);
+  const ann = D.annotations[a.id];
+  cur = Object.fromEntries(['inferred_gender', 'inferred_ethnicity', 'gender_basis', 'ethnicity_basis', ...TEXT_FIELDS]
+    .map(f => [f, ann ? ann[f] ?? null : a.prefill[f] ?? null]));
+  extraQ = '';
+  renderProgress(); renderCard(a); renderForm(); renderSearch(a);
+  $('#status').textContent = ann ? `Saved · last updated ${new Date(ann.last_updated_at).toLocaleString()}` : 'Not annotated yet';
+  $('#status').className = 'status';
+}
+
+function renderProgress() {
+  const done = D.authors.filter(a => statusOf(a) === 'complete').length;
+  $('#progress').innerHTML = D.authors.map((a, i) =>
+    `<i class="${statusOf(a)} ${i === idx ? 'current' : ''}" data-i="${i}" title="#${i + 1} ${esc(a.name)} — ${statusOf(a)}"></i>`).join('');
+  $('#count').textContent = `#${idx + 1} / ${D.authors.length} · ${done} done`;
+}
+
+function renderCard(a) {
+  const pubs = [...a.publications].sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+  const yrs = pubs.map(p => year(p.date)).filter(Boolean);
+  const newest = Math.max(...yrs), oldest = Math.min(...yrs);
+  const thisYear = new Date().getFullYear();
+  // recency colour: newest = full accent, older = fades toward muted
+  const shade = (y) => {
+    const t = newest === oldest ? 1 : 1 - (newest - y) / (newest - oldest);
+    return `color-mix(in srgb, var(--accent) ${Math.round(35 + 65 * t)}%, var(--muted))`;
+  };
+
+  // strip spans oldest pub -> today
+  const lo = oldest - 1, hi = thisYear;
+  const pos = (y) => `${((y - lo) / (hi - lo)) * 100}%`;
+  const strip = `<div class="strip"><div class="axis"></div>
+    ${[...new Set(yrs)].sort((x, y) => y - x).map((y, i, arr) => {
+      // newest label always shown; older ones hidden when they'd collide with a shown neighbour
+      const gap = (y2) => Math.abs(y - y2) / (hi - lo);
+      const show = i === 0 || arr.slice(0, i).every(y2 => gap(y2) > 0.12);
+      return `<div class="dot" style="left:${pos(y)};background:${shade(y)}" title="${y}"></div>${show ? `<div class="lbl" style="left:${pos(y)}">${y}</div>` : ''}`;
+    }).join('')}
+    <div class="end" style="right:0">today</div></div>`;
+
+  const tl = pubs.map((p, i) => {
+    const y = year(p.date);
+    const tag = i === 0 ? '<span class="tag new">most recent</span>'
+      : `<span class="tag old">${newest - y ? `${newest - y} yr${newest - y > 1 ? 's' : ''} earlier` : 'same year'}</span>`;
+    return `<li><div class="yr" style="background:${shade(y)}">${y ?? '?'}</div>
+      <div class="ttl">${p.doi ? `<a href="https://doi.org/${esc(p.doi)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}</div>
+      <div class="sub">${esc(p.date)} ${tag}</div>
+      <div class="sub">${p.institution ? `${flag(p.country)} ${esc(p.institution)}${p.country ? ` · ${esc(p.country)}` : ''}` : '<i>Unknown institution</i>'}</div>
+      ${p.doi ? `<div class="sub orcid">${esc(p.doi)}</div>` : ''}</li>`;
+  }).join('');
+
+  // institutions & countries, ordered by most recent appearance
+  const agg = (key) => {
+    const m = new Map();
+    for (const p of pubs) {
+      const k = p[key]; if (!k) continue;
+      if (!m.has(k)) m.set(k, { k, country: p.country, years: [] });
+      m.get(k).years.push(year(p.date));
+    }
+    return [...m.values()];
+  };
+  const yearsTxt = (ys) => [...new Set(ys)].join(' · ');
+  const insts = agg('institution'), countries = agg('country');
+  const unknownN = pubs.filter(p => !p.institution).length;
+
+  $('#card').innerHTML = `
+    <div class="meta"><span class="chip ${a.sampling_method === 'random' ? '' : 'accent'}">${esc(a.sampling_method)}</span><span>id ${esc(a.id)}</span></div>
+    <div class="name">${esc(a.name)}</div>
+    <div class="meta">${a.orcid
+      ? `<a class="orcid" href="https://orcid.org/${esc(a.orcid)}" target="_blank" rel="noopener">ORCID ${esc(a.orcid)} ↗</a>`
+      : '<span>no ORCID</span>'}</div>
+
+    <div class="eyebrow">Alternative names</div>
+    <div class="chips">${a.alternative_names.map(n => `<span class="chip click" data-q="${esc(n)}" title="Search this name">${esc(n)}</span>`).join('') || '<span class="meta">—</span>'}</div>
+
+    <div class="eyebrow">Activity span</div>${strip}
+
+    <div class="eyebrow">Top publications · newest first</div>
+    <ol class="tl">${tl}</ol>
+
+    <div class="eyebrow">Institutions · newest first</div>
+    <table class="rank">${insts.map((x, i) => `<tr><td class="n">${i + 1}</td><td>${flag(x.country)} ${esc(x.k)}</td><td class="y">${yearsTxt(x.years)}</td></tr>`).join('')}
+      ${unknownN ? `<tr><td class="n"></td><td style="color:var(--muted)"><i>Unknown</i> ×${unknownN}</td><td></td></tr>` : ''}</table>
+
+    <div class="eyebrow">Countries · newest first</div>
+    <table class="rank">${countries.map((x, i) => `<tr><td class="n">${i + 1}</td><td><span class="flag">${flag(x.k)}</span>${esc(regionName(x.k))} <span style="color:var(--muted)">(${esc(x.k)})</span></td><td class="y">${yearsTxt(x.years)}</td></tr>`).join('') || '<tr><td style="color:var(--muted)">—</td></tr>'}</table>
+  `;
+  $('#card').querySelectorAll('[data-q]').forEach(el => el.onclick = () => { $('#q').value = el.dataset.q; runSearch(); });
+  $('#card').scrollTop = 0;
+}
+
+function renderForm() {
+  const opt = (field, value, key) =>
+    `<button class="opt ${cur[field] === value ? 'on' : ''}" data-f="${field}" data-v="${esc(value)}"><span>${esc(value)}</span><kbd>${key.toUpperCase()}</kbd></button>`;
+  $('#gender').innerHTML = D.gender_options.map((v, i) => opt('inferred_gender', v, GENDER_KEYS[i] ?? '')).join('');
+  $('#ethnicity').innerHTML = D.ethnicity_options.map(v => opt('inferred_ethnicity', v, ethKey(v))).join('');
+  document.querySelectorAll('.opt').forEach(b => b.onclick = () => choose(b.dataset.f, b.dataset.v));
+  const bopt = (field, [v, label, key], shift) =>
+    `<button class="${cur[field] === v ? 'on' : ''}" data-b="${field}" data-v="${v}">${label} <kbd>${shift ? '⇧' : ''}${key.toUpperCase()}</kbd></button>`;
+  $('#gender_basis').innerHTML = BASES.map(b => bopt('gender_basis', b, false)).join('');
+  $('#ethnicity_basis').innerHTML = BASES.map(b => bopt('ethnicity_basis', b, true)).join('');
+  document.querySelectorAll('[data-b]').forEach(b => b.onclick = () => chooseBasis(b.dataset.b, b.dataset.v));
+  for (const f of TEXT_FIELDS) $('#' + f).value = cur[f] || '';
+  syncUrls();
+}
+
+function syncUrls() {
+  const ok = (v) => /^https?:\/\//i.test((v || '').trim());
+  for (const f of ['profile_url', 'image_url']) {
+    const a = $('#' + f + 'Go'), v = (cur[f] || '').trim();
+    a.classList.toggle('off', !ok(v));
+    a.href = ok(v) ? v : '#';
+  }
+  const img = $('#imagePreview'), src = (cur.image_url || '').trim();
+  if (ok(src)) { img.onerror = () => img.style.display = 'none'; img.onload = () => img.style.display = 'block'; if (img.getAttribute('src') !== src) img.src = src; }
+  else { img.removeAttribute('src'); img.style.display = 'none'; }
+}
+
+// ---------------------------------------------------------------- search
+function searchUrls(q) {
+  const e = encodeURIComponent(q);
+  return {
+    // igu=1 lets google.com render inside an iframe
+    web: `https://www.google.com/search?igu=1&q=${e}`,
+    images: `https://www.google.com/search?igu=1&udm=2&q=${e}`,
+    webTab: `https://www.google.com/search?q=${e}`,
+    imagesTab: `https://www.google.com/search?udm=2&q=${e}`,
+  };
+}
+
+function renderSearch(a) {
+  const recent = [...a.publications].sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+  const inst = recent.find(p => p.institution);
+  const helpers = [
+    ['name only', `"${a.name}"`],
+    ['+ physics', `"${a.name}" physics`],
+    inst ? [`+ ${inst.institution}`, `"${a.name}" ${inst.institution}`] : null,
+    ['+ physicist profile', `"${a.name}" physicist university profile`],
+  ].filter(Boolean);
+  $('#qhelpers').innerHTML = 'Query: ' + helpers.map(([l, q]) => `<span class="chip click" data-q="${esc(q)}">${esc(l)}</span>`).join('')
+    + '<span class="hint">Ctrl/⌘-click a result to open it in a new tab</span>';
+  $('#qhelpers').querySelectorAll('[data-q]').forEach(el => el.onclick = () => { $('#q').value = el.dataset.q; runSearch(); });
+  $('#q').value = `"${a.name}"`;
+  runSearch();
+}
+
+function runSearch() {
+  const u = searchUrls($('#q').value.trim());
+  document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  const f = $('#frames');
+  f.className = 'frames' + (mode === 'both' ? ' both' : '');
+  $('#searchCol').classList.toggle('claude', mode === 'claude');
+  if (mode === 'claude') { renderClaude(D.authors[idx]); return; }
+  if (mode === 'popup') {
+    f.innerHTML = `<div class="popnote">Results open in two separate browser windows that follow along as you navigate.
+      If nothing appeared, allow pop-ups for this page, then press <b>Open windows</b>.<br><br>
+      <button class="tbtn" id="reopen">Open windows</button></div>`;
+    $('#reopen').onclick = () => openPopups(u);
+    openPopups(u);
+    return;
+  }
+  // result links usually refuse to load inside a frame; ↺ restores the results page
+  const frame = (src, title) => `<div class="pane"><iframe src="${src}" title="${title}" referrerpolicy="no-referrer"></iframe>
+    <button class="reset" data-src="${esc(src)}" title="Back to the ${title} results">↺ ${title === 'Google web' ? 'web' : 'image'} results</button></div>`;
+  f.innerHTML = mode === 'web' ? frame(u.web, 'Google web')
+    : mode === 'images' ? frame(u.images, 'Google images')
+    : frame(u.web, 'Google web') + frame(u.images, 'Google images');
+  f.querySelectorAll('.reset').forEach(b => b.onclick = () => { b.previousElementSibling.src = b.dataset.src; });
+}
+
+function openPopups(u) {
+  const w = Math.floor(screen.availWidth / 2), h = screen.availHeight;
+  popups.web = window.open(u.webTab, 'annot_web', `width=${w},height=${h},left=0,top=0`);
+  popups.img = window.open(u.imagesTab, 'annot_img', `width=${w},height=${h},left=${w},top=0`);
+  window.focus();
+}
+
+// ---------------------------------------------------------------- Claude
+const CLAUDE_INTRO = `I'm collecting ground-truth labels to measure the accuracy of my inference algorithms. I infer perceived gender from names to study biases in recommender systems, so I need reference labels: either the gender commonly associated with the name or, if the person can be found online, their actual gender as they present it.
+
+Below is a physicist who has published in American Physical Society (APS) journals, with some background on what they published, when, and where. Please help me find their CV, personal or institutional website, and photos. From there, check whether their gender and ethnicity can be determined.
+
+Be precise and factual:
+- Only report what you actually find (in your training data or on the web) and cite the URL for every claim.
+- Make sure the person you find matches the publication record (field, institutions, years). If the name is shared by several people and you can't tell them apart, say so.
+- Separate "found" (stated by the person or their own pages: pronouns, bio, self-description) from "perceived" (inferred from a photo, the name, or other indirect cues).
+- If you don't find anything, say so. Don't guess.`;
+
+function claudePrompt(a) {
+  const pubs = [...a.publications].sort((x, y) => (y.date || '').localeCompare(x.date || ''));
+  // "unknown" is not offered: Claude answers null + "cant_tell" instead
+  const opts = (xs) => xs.filter(x => !isUnknown(x)).map(x => JSON.stringify(x)).join(' | ');
+  return `${CLAUDE_INTRO}
+
+Name: ${a.name}
+Alternative names: ${a.alternative_names.join('; ') || '—'}
+ORCID: ${a.orcid || 'none'}
+APS publications (newest first):
+${pubs.map(p => `- ${p.date || '?'} · "${p.title}" · ${p.institution || 'unknown institution'}${p.country ? ` (${regionName(p.country)})` : ''}${p.doi ? ` · doi:${p.doi}` : ''}`).join('\n')}
+
+End your answer with a JSON block in exactly this format. Gender is one of male, female, neutral; ethnicity uses the US Census race/ethnicity categories. If you can't tell, use null with basis "cant_tell":
+\`\`\`json
+{"gender": ${opts(D.gender_options)} | null, "gender_basis": "found" | "perceived" | "cant_tell", "ethnicity": ${opts(D.ethnicity_options)} | null, "ethnicity_basis": "found" | "perceived" | "cant_tell", "profile_url": "https://… or null", "image_url": "direct link to a photo, or null", "evidence": "one or two sentences with the key sources"}
+\`\`\``;
+}
+
+// minimal markdown: code fences, links, bold; everything else stays as pre-wrapped text
+function md(t) {
+  return esc(t)
+    .replace(/```(?:\w+)?\n?([\s\S]*?)```/g, (_, c) => `<pre>${c.trim()}</pre>`)
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+}
+
+// last ```json block of Claude's latest reply, keeping only values the form knows
+// Claude's closing JSON (parsed by the server), keeping only values the form knows
+function answerOf(j) {
+  if (!j) return null;
+  const basis = (v) => BASES.some(b => b[0] === v) ? v : null;
+  const url = (v) => /^https?:\/\//i.test(v || '') ? v : null;
+  const label = (v, field, opts, b) => opts.includes(v) ? v : b === 'cant_tell' ? unknownOf(field) : null;
+  const gb = basis(j.gender_basis), eb = basis(j.ethnicity_basis);
+  return { inferred_gender: label(j.gender, 'inferred_gender', D.gender_options, gb), gender_basis: gb,
+    inferred_ethnicity: label(j.ethnicity, 'inferred_ethnicity', D.ethnicity_options, eb), ethnicity_basis: eb,
+    profile_url: url(j.profile_url), image_url: url(j.image_url), evidence: j.evidence || '' };
+}
+function claudeSuggestion(chat) {
+  const last = [...chat.messages].reverse().find(m => m.role === 'assistant');
+  return last ? answerOf(last.answer) : null;
+}
+
+// the short view of an answer: two labelled bullets plus links; the full text folds away
+function answerView(m) {
+  const s = answerOf(m.answer);
+  if (!s) return md(m.text);
+  const BASIS_TXT = { found: 'found', perceived: 'perceived', cant_tell: "can't tell" };
+  const li = (k, v, b) => `<li><b>${k}:</b> ${esc(v || '—')}${b ? ` <span style="color:var(--muted)">(${BASIS_TXT[b]})</span>` : ''}</li>`;
+  const link = (k, u) => u ? `<li><b>${k}:</b> <a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a></li>` : '';
+  return `<ul class="ans">${li('gender', s.inferred_gender, s.gender_basis)}${li('ethnicity', s.inferred_ethnicity, s.ethnicity_basis)}
+    ${link('profile', s.profile_url)}${link('photo', s.image_url)}</ul>${s.evidence ? `<div class="evid">${esc(s.evidence)}</div>` : ''}
+    <details><summary>Full answer</summary><div>${md(m.text)}</div>
+    ${m.searches.length ? `<div class="srch">🔎 ${m.searches.map(esc).join(' · ')}</div>` : ''}</details>`;
+}
+
+const claudeBusy = new Set(), claudeStopped = new Set();  // author ids with a request in flight / stopped by the user
+async function renderClaude(a, chat) {
+  const f = $('#frames');
+  if (!chat) {
+    f.innerHTML = '<div class="popnote">Loading…</div>';
+    try { chat = await (await fetch(`/api/claude/${encodeURIComponent(a.id)}`)).json(); } catch { chat = { messages: [] }; }
+    if (D.authors[idx].id !== a.id || mode !== 'claude') return;
+  }
+  const started = chat.messages.length > 0, busy = claudeBusy.has(a.id);
+  const sug = claudeSuggestion(chat);
+  const api = D.claude_api;
+  f.innerHTML = `<div class="claude">
+    <div class="chat" id="chat">${started ? chat.messages.map(m => `<div class="msg ${m.role}">
+        <div class="who">${m.role === 'user' ? 'You' : `Claude · ${esc(chat.model || '')}`}</div>${m.role === 'user' ? esc(m.text) : answerView(m)}
+        ${m.searches.length && !m.answer ? `<div class="srch">🔎 ${m.searches.map(esc).join(' · ')}</div>` : ''}
+        ${m.sources.length ? `<div class="srcs"><b>Sources</b>${m.sources.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.url)}">${esc(s.title)}</a>`).join('')}</div>` : ''}
+      </div>`).join('') : `<div class="popnote">Edit the prompt below if needed, then ask Claude here${api ? '' : ' (API not available: ' + esc(D.claude_error) + ')'} or open it in claude.ai.</div>`}
+      ${busy ? '<div class="popnote">Claude is searching… this can take a minute or two.</div>' : ''}
+    </div>
+    <div class="composer">
+      <textarea id="claudeText" class="${started ? '' : 'prompt'}" spellcheck="false" placeholder="Follow-up question…"></textarea>
+      <div class="crow">
+        <button class="tbtn primary" id="claudeAsk" ${api && !busy ? '' : 'disabled'} title="${api ? 'Ask via the API (with web search)' : esc(D.claude_error)}">${started ? 'Send' : 'Ask Claude'}</button>
+        ${busy ? '<button class="tbtn" id="claudeStop" title="Stop Claude; this question is discarded">■ Stop</button>' : ''}
+        <button class="tbtn" id="claudeWeb" title="Open this prompt in a new claude.ai chat">↗ claude.ai</button>
+        <button class="tbtn" id="claudeCopy">Copy prompt</button>
+        ${sug ? '<button class="tbtn" id="claudeApply" title="Fill the form from Claude\'s JSON (check the sources first)">Apply suggestion</button>' : ''}
+        ${started ? '<button class="tbtn" id="claudeReset" title="Delete this transcript and start over">Restart</button>' : ''}
+        <span class="note" id="claudeNote"></span>
+      </div>
+    </div></div>`;
+  const ta = $('#claudeText');
+  if (!started) ta.value = claudePrompt(a);
+  $('#chat').scrollTop = $('#chat').scrollHeight;
+  const promptText = () => started ? claudePrompt(a) : ta.value;
+  $('#claudeWeb').onclick = () => window.open(`https://claude.ai/new?q=${encodeURIComponent(promptText())}`, 'annot_claude');
+  $('#claudeCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(promptText()); $('#claudeNote').textContent = 'Copied ✓'; }
+    catch { $('#claudeNote').textContent = 'Copy failed; select the text manually'; }
+  };
+  $('#claudeAsk').onclick = () => { if (ta.value.trim()) askClaude(a, { text: ta.value.trim() }); };
+  if (busy) $('#claudeStop').onclick = () => stopClaude(a);
+  if (sug) $('#claudeApply').onclick = () => applySuggestion(sug);
+  if (started) $('#claudeReset').onclick = () => { if (confirm('Delete this Claude transcript?')) askClaude(a, { reset: true }); };
+}
+
+async function stopClaude(a) {
+  claudeStopped.add(a.id);
+  $('#claudeStop').disabled = true;
+  $('#claudeNote').textContent = 'Stopping…';
+  try { await fetch(`/api/claude/${encodeURIComponent(a.id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"stop":true}' }); } catch {}
+}
+
+async function askClaude(a, body) {
+  claudeBusy.add(a.id); claudeStopped.delete(a.id);
+  if (D.authors[idx].id === a.id && mode === 'claude') renderClaude(a);
+  let chat = null, err = null;
+  try {
+    const r = await fetch(`/api/claude/${encodeURIComponent(a.id)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    chat = j;
+  } catch (e) { err = e.message; }
+  claudeBusy.delete(a.id);
+  const stopped = claudeStopped.delete(a.id);
+  if (D.authors[idx].id !== a.id || mode !== 'claude') return;
+  await renderClaude(a, chat || undefined);
+  if (stopped && body.text) { $('#claudeText').value = body.text; $('#claudeNote').textContent = 'Stopped. The question was not saved'; }
+  if (err) { $('#claudeNote').textContent = `Error: ${err}`; if (body.text) $('#claudeText').value = body.text; }
+}
+
+function applySuggestion(sug) {
+  for (const k of ['inferred_gender', 'gender_basis', 'inferred_ethnicity', 'ethnicity_basis', 'profile_url', 'image_url'])
+    if (sug[k]) cur[k] = sug[k];
+  const line = `[Claude] ${sug.evidence}`.trim();
+  if (sug.evidence && !(cur.notes || '').includes(line)) cur.notes = [cur.notes, line].filter(Boolean).join('\n');
+  renderForm(); save();
+  $('#claudeNote').textContent = 'Applied: check it against the sources';
+}
+
+function setMode(m) { mode = m; store.set('mode', m); runSearch(); }
+
+// ---------------------------------------------------------------- save
+function choose(field, value) {
+  cur[field] = cur[field] === value ? null : value;  // click again to unset
+  const bf = BASIS_OF[field];
+  if (isUnknown(cur[field])) cur[bf] = 'cant_tell';          // unknown label == can't tell
+  else if (cur[bf] === 'cant_tell') cur[bf] = null;         // a real label needs found / perceived
+  renderForm(); save();
+}
+
+function chooseBasis(field, value) {
+  cur[field] = cur[field] === value ? null : value;
+  const lf = LABEL_OF[field];
+  if (cur[field] === 'cant_tell') cur[lf] = unknownOf(lf);
+  else if (cur[field] && isUnknown(cur[lf])) cur[lf] = null;  // found / perceived needs a real label
+  renderForm(); save();
+}
+
+function cantTellBoth() {
+  for (const f of ['gender_basis', 'ethnicity_basis']) { cur[f] = 'cant_tell'; cur[LABEL_OF[f]] = unknownOf(LABEL_OF[f]); }
+  renderForm(); save();
+}
+
+async function save() {
+  const a = D.authors[idx];
+  const empty = !cur.inferred_gender && !cur.inferred_ethnicity && !cur.gender_basis && !cur.ethnicity_basis && TEXT_FIELDS.every(f => !(cur[f] || '').trim());
+  if (empty && !D.annotations[a.id]) return;
+  const st = $('#status');
+  st.textContent = 'Saving…'; st.className = 'status';
+  try {
+    const r = await fetch(`/api/annotations/${encodeURIComponent(a.id)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payloadOf()),
+    });
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+    D.annotations[a.id] = await r.json();
+    if (D.authors[idx].id === a.id) {
+      st.textContent = `Saved ✓ ${new Date().toLocaleTimeString()} · ${D.annotations[a.id].status}`;
+    }
+    renderProgress();
+  } catch (e) {
+    st.textContent = `Save failed: ${e.message} — is the server running?`; st.className = 'status err';
+  }
+}
+
+async function flushNotes() {
+  if (notesTimer) { clearTimeout(notesTimer); notesTimer = null; await save(); }
+}
+
+async function go(i) {
+  await flushNotes();
+  idx = (i + D.authors.length) % D.authors.length;
+  render();
+}
+async function step(d) {
+  let i = idx;
+  for (let k = 0; k < D.authors.length; k++) {
+    i = (i + d + D.authors.length) % D.authors.length;
+    if (!onlyTodo || statusOf(D.authors[i]) !== 'complete') break;
+  }
+  go(i);
+}
+
+// ---------------------------------------------------------------- wiring
+function bindStatic() {
+  $('#progress').onclick = (e) => { if (e.target.dataset.i) go(+e.target.dataset.i); };
+  $('#prev').onclick = () => step(-1);
+  $('#next').onclick = () => step(1);
+  $('#cantTellBoth').onclick = cantTellBoth;
+  $('#modeSeg').onclick = (e) => { if (e.target.dataset.mode) setMode(e.target.dataset.mode); };
+  $('#q').onkeydown = (e) => { if (e.key === 'Enter') runSearch(); };
+  $('#openWeb').onclick = () => window.open(searchUrls($('#q').value).webTab, '_blank');
+  $('#openImg').onclick = () => window.open(searchUrls($('#q').value).imagesTab, '_blank');
+  for (const f of TEXT_FIELDS) {
+    $('#' + f).oninput = () => {
+      cur[f] = $('#' + f).value;
+      syncUrls();
+      clearTimeout(notesTimer);
+      notesTimer = setTimeout(() => { notesTimer = null; save(); }, 600);
+    };
+    $('#' + f).onblur = flushNotes;
+  }
+
+  const tb = $('#onlyTodo');
+  const syncTodo = () => tb.classList.toggle('on', onlyTodo);
+  tb.onclick = () => { onlyTodo = !onlyTodo; store.set('onlyTodo', onlyTodo); syncTodo(); };
+  syncTodo();
+
+  const theme = store.get('theme', null);
+  if (theme) document.documentElement.dataset.theme = theme;
+  $('#themeBtn').onclick = () => {
+    const dark = document.documentElement.dataset.theme
+      ? document.documentElement.dataset.theme === 'dark'
+      : matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.dataset.theme = dark ? 'light' : 'dark';
+    store.set('theme', document.documentElement.dataset.theme);
+  };
+
+  document.addEventListener('keydown', (e) => {
+    const typing = ['TEXTAREA', 'INPUT'].includes(document.activeElement.tagName);
+    if (e.key === 'Escape' && typing) { document.activeElement.blur(); return; }
+    if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key.toLowerCase(), gi = GENDER_KEYS.indexOf(e.key);
+    const eth = !e.shiftKey && D.ethnicity_options.find(v => ethKey(v) === k);
+    const basis = BASES.find(b => b[2] === k);
+    if (gi >= 0 && D.gender_options[gi]) choose('inferred_gender', D.gender_options[gi]);
+    else if (basis) chooseBasis(e.shiftKey ? 'ethnicity_basis' : 'gender_basis', basis[0]);
+    else if (e.shiftKey && k === 'w') setMode('web');
+    else if (e.shiftKey && k === 'i') setMode('images');
+    else if (e.shiftKey && k === 'b') setMode('both');
+    else if (e.shiftKey && k === 'a') setMode('claude');
+    else if (eth) choose('inferred_ethnicity', eth);
+    else if (e.key === 'ArrowRight') step(1);
+    else if (e.key === 'ArrowLeft') step(-1);
+    else if (k === 'n') go(firstTodo((idx + 1) % D.authors.length));
+    else if (e.key === '/') { e.preventDefault(); $('#notes').focus(); }
+    else return;
+    e.preventDefault();
+  });
+  window.addEventListener('beforeunload', () => {
+    if (!notesTimer) return;
+    navigator.sendBeacon(`/api/annotations/${encodeURIComponent(D.authors[idx].id)}`,
+      new Blob([JSON.stringify(payloadOf())], { type: 'application/json' }));
+  });
+}
+
+init().catch(e => { document.body.innerHTML = `<p style="padding:2rem">Could not load data: ${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>

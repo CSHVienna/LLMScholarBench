@@ -40,6 +40,13 @@ def determine_gender(group, col_name):
 
 
 def predict_gender_with_gender_guesser(first_name):
+    # TODO 
+    # first_name is passed without normalisation, and gender_guesser
+    # is case- and spelling-sensitive, so some recognisable names come back 'unknown': all caps ('ANTHONY'), Unicode
+    # hyphens ('Guo‐Hua', U+2010) and garbled accents ("J'er'emie"). About 8% of the authors with gender 'Unknown'
+    # would get a label after NFKC normalisation, ASCII hyphens, dropping apostrophes and capitalising (checked
+    # 2026-10). Fixing it changes the released data and the paper (SI, gender inference).
+    
     d = gender.Detector()
 
     gender_prediction = d.get_gender(first_name)

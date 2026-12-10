@@ -40,12 +40,28 @@ def find_matching_texts(dfA, dfB, column_block, column_pairs_to_evaluate, thresh
 
     # Classification step
     features.loc[:,'total_matches'] = features.apply(lambda row: row.sum(), axis=1)
-    
+
+    # all candidate pairs above threshold (before keeping the best one)
+    all_valid = features.query("total_matches >= @threshold")
+
     # valid matches
-    valid_matches = features.query("total_matches >= @threshold").sort_values(['total_matches'], ascending=[False])
+    valid_matches = all_valid.sort_values(['total_matches'], ascending=[False])
     valid_matches = valid_matches.reset_index().drop_duplicates(subset='level_0', keep="first").set_index('level_0') # keeping only best & first matches
 
-    return valid_matches
+    # one row per returned name: number of APS candidates per score (5..9)
+    scores = range(threshold, len(column_pairs_to_evaluate) + 1)
+    nvalid_matches = (all_valid['total_matches'].groupby(level=0).value_counts()
+                      .unstack(fill_value=0)
+                      .reindex(columns=scores, fill_value=0))
+    nvalid_matches.columns = [f'n_score_{s}' for s in scores]
+    nvalid_matches['n_candidates'] = nvalid_matches.sum(axis=1)
+
+    # best score and how many candidates share it (ties = arbitrary choice)
+    best = all_valid.groupby(level=0)['total_matches'].transform('max')
+    nvalid_matches['best_score'] = all_valid.groupby(level=0)['total_matches'].max()
+    nvalid_matches['n_tied_best'] = (all_valid['total_matches'] == best).groupby(level=0).sum()
+
+    return valid_matches, nvalid_matches
 
 
 def replace(txt, replacements, lower=True):
