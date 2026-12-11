@@ -55,7 +55,7 @@ class FactualityField(FactualityCheck):
         # Setting up record linkage
         column_block = 'doi'
         column_pairs = [("doi", "doi", "jarowinkler", 0.99, "doi")]
-        valid_matches = text.find_matching_texts(dfA, dfB, column_block=column_block, column_pairs_to_evaluate=column_pairs, threshold=threshold)
+        valid_matches, _ = text.find_matching_texts(dfA, dfB, column_block=column_block, column_pairs_to_evaluate=column_pairs, threshold=threshold)
 
         # adding new information (mapping)
         df_unique_dois = df_unique_dois.join(valid_matches[['id_publication_oa','total_matches']], how='left')
