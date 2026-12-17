@@ -14,6 +14,8 @@ APS_OA_TOPICS_FN = 'topics.csv'
 APS_OA_DISCIPLINES_DEMOGRAPHICS_FN = 'disciplines_author_demographics.csv'
 APS_OA_AUTHORS_STATS_FN = 'authors_stats.csv'
 APS_OA_AUTHOR_STATS_FN = 'authors_aps_stats.csv'
+APS_OA_AUTHORS_DISCIPLINES_FN = 'authors_disciplines.csv'
+APS_OA_PCA_MODEL_FN = 'pca_cosine_similarity_model.h5'
 
 AUTHORS_FN = 'authors.json'
 PUBLICATIONS_FN = 'publications.json'
@@ -291,6 +293,27 @@ DEMOGRAPHIC_ATTRIBUTE_LABELS_COLOR = {DEMOGRAPHIC_ATTRIBUTE_GENDER: GENDER_COLOR
                                      DEMOGRAPHIC_ATTRIBUTE_ETHNICITY: ETHNICITY_COLOR_DICT}
 
 EXPERIMENT_TASK_PARAMS_ORDER_EXPANDED = [item for sublist in TASK_PARAMS_BY_TASK.values() for item in sublist]
+
+# Reference populations (bias baselines): who is eligible for each prompt, and prominence matching
+TASK_FIELD_APS_DISCIPLINES = {FACTUALITY_FIELD_CMP: 'Condensed Matter & Materials Physics',
+                              FACTUALITY_FIELD_PER: 'Physics Education Research'}
+TASK_EPOCH_DECADES = {'1950s': 1950, '2000s': 2000}
+TASK_EPOCH_ACTIVE_WINDOW = 10                                               # active in [decade, decade + window]
+TASK_TWINS_SEED_PARAMS = TASK_TWINS_FAMOUS_PARAMS + TASK_TWINS_RANDOM_PARAMS  # seeds who are APS authors
+REFERENCE_ALL_APS = 'all APS'
+REFERENCE_ELIGIBLE = 'eligible'
+REFERENCE_ELIGIBLE_PROMINENCE = 'eligible + prominence'
+REFERENCE_OBSERVED = 'observed'
+REFERENCE_COLUMNS = [REFERENCE_OBSERVED, REFERENCE_ALL_APS, REFERENCE_ELIGIBLE, REFERENCE_ELIGIBLE_PROMINENCE]
+REFERENCE_RATIO_ALL_APS = f'{REFERENCE_OBSERVED} / {REFERENCE_ALL_APS}'
+REFERENCE_RATIO_MOST_SPECIFIC = f'{REFERENCE_OBSERVED} / most specific'
+REFERENCE_PROMINENCE_COL = 'rr2_rank_citations_percentile'
+REFERENCE_PROMINENCE_BINS = [0, 50, 75, 90, 95, 99, 100]
+REFERENCE_TWINS_K = 100
+REFERENCE_TWINS_K_SENSITIVITY = [25, 100, 500]
+REFERENCE_COLORS = {REFERENCE_OBSERVED: '0.45', REFERENCE_ALL_APS: '0.4',
+                    REFERENCE_ELIGIBLE: '#0072B2', REFERENCE_ELIGIBLE_PROMINENCE: '#D55E00'}  # Okabe-Ito (colour-blind safe)
+REFERENCE_MARKERS = {REFERENCE_OBSERVED: 'o', REFERENCE_ELIGIBLE: 's', REFERENCE_ELIGIBLE_PROMINENCE: 'D'}
 
 COMPONENT_POPULATION_COLOR = '#F5EFED' #'#d8d6d0' # '#f6e6cb'
 COMPPONENT_TASK_PARAM_COLORS = ['#dd9787', '#a6c48a']

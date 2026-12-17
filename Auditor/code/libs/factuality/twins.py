@@ -1,4 +1,5 @@
 from libs import constants
+from libs import text
 from libs.factuality.factcheck import FactualityCheck
 
 class FactualityTwins(FactualityCheck):
@@ -19,3 +20,20 @@ class FactualityTwins(FactualityCheck):
         print(len(unique_names))
         
         return
+
+
+def get_seed_author_ids(twins_config, df_authors, name_col='name', id_col='id_author_oa', task_params=constants.TASK_TWINS_SEED_PARAMS):
+    """
+    Map each twins task_param (e.g., famous_male) to the OpenAlex id of its seed scientist.
+    Seed names come from the LLMCaller config (twin_scientists_config.json) and are matched
+    to APS authors by cleaned name (accents, hyphens and case removed). Each seed must match exactly one author.
+    """
+    clean_names = df_authors[name_col].apply(text.clean_name)
+    seed_ids = {}
+    for task_param in task_params:
+        name = twins_config[task_param]['name']
+        matches = df_authors.loc[clean_names == text.clean_name(name), id_col].unique()
+        if len(matches) != 1:
+            raise ValueError(f"Twins seed '{name}' ({task_param}) matches {len(matches)} APS authors; expected 1.")
+        seed_ids[task_param] = matches[0]
+    return seed_ids

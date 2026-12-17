@@ -62,6 +62,12 @@ def run(aps_os_data_tar_gz: str, aps_data_dir: str, output_dir: str):
     io.validate_path(fn)
     io.save_csv(result_in, fn)
 
+    # author-level disciplines (an author belongs to every discipline they published in); used as eligible pools for the field task
+    df_authors_disciplines = df_data_in[['id_author_oa', 'label']].dropna(subset=['id_author_oa']).drop_duplicates()
+    df_authors_disciplines = df_authors_disciplines.astype({'id_author_oa': int}).sort_values(['label', 'id_author_oa'])
+    fn = io.path_join(output_dir, constants.METADATA_DIR, constants.APS_OA_AUTHORS_DISCIPLINES_FN)
+    io.save_csv(df_authors_disciplines, fn, index=False)
+
 
 def clean_data(df, disciplines=True):
     ineq = '==' if disciplines else '!=' 

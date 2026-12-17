@@ -763,6 +763,166 @@ def plot_task_param_comparison_bars(df_result, metric, all_labels, model, color_
     _finish_plot(fig, fn)
 
 
+def plot_model_comparison_bars(df_result, metric, all_labels, task_name, color_map_attribute, twins_pair=None, minority_baselines=None, fn=None, **kwargs):
+    
+    # Step 1: Group and Aggregate Counts
+    if task_name == constants.EXPERIMENT_TASK_TWINS:
+        if twins_pair is None:
+            raise ValueError("The twins task requires a twins_pair: famous, random, tv, ficticious, politic")
+        if twins_pair not in constants.TASK_TWINS_GROUP_ORDER:
+            raise ValueError(f"Twins_pair must be: {constants.TASK_TWINS_GROUP_ORDER}")
+        
+        grouped = df_result.query(f"task_name=='{task_name}_{twins_pair}'").groupby(["model", "task_param", "attribute_label"]).sum().reset_index()
+    else: 
+        grouped = df_result.query("task_name==@task_name").groupby(["model", "task_param", "attribute_label"]).sum().reset_index()
+        
+    # Step 2: Prepare Data for Plotting
+    # Pivot data to organize counts by task_name and task_param/gender
+    pivoted = grouped.pivot_table(
+        index="model",
+        columns=["ax", "attribute_label"],
+        values=metric,
+        fill_value=0,
+    )
+
+    # Define the unique task_names and task_params
+    row_names = df_result.model.unique()
+    task_params = [0,1]
+
+    # sort index
+    pivoted = pivoted.reindex(row_names)
+
+    #################################################
+    # Plot setup
+    fig, axes = plt.subplots(1, 3, figsize=(7.5, 4.), gridspec_kw={'width_ratios': [0.4, 0.2, 0.4]})
+
+    #################################################
+
+    #################################################
+    # Left plot: First task_param
+    #################################################
+    task_param1 = task_params[0]
+    bottom = np.zeros(len(row_names)) # Initialize stacking
+    bottom_gt = 0
+    ax = axes[0]
+    for label in all_labels:
+        if (task_param1, label) in pivoted.columns:
+            ax.barh(
+                row_names,
+                pivoted[(task_param1, label)].apply(lambda x: x),  # Invert to stack from top to bottom (remove - sign if x-axis LR)
+                left=bottom,  # Add previous stacks
+                alpha=0.7,
+                color=color_map_attribute[label]
+            )
+            bottom += pivoted[(task_param1, label)].apply(lambda x: x)  # Invert to stack from top to bottom (remove - sign if x-axis LR)
+        
+        # Ground-truth
+        if minority_baselines is not None and task_name in minority_baselines:
+            yy = minority_baselines[task_name].iloc[task_param1][label]
+            ax.barh(
+                ['Ground-truth'],
+                yy,
+                left=bottom_gt,  # Add previous stacks
+                alpha=1.0,
+                color=color_map_attribute[label]
+            )
+            bottom_gt += yy
+    ax.invert_yaxis()
+    ax.spines['top'].set_visible(False)
+    ax.spines['right'].set_visible(False)
+    ax.spines['left'].set_visible(False)
+
+
+    #################################################
+    # Middle subplot: Names (models)
+    #################################################
+    axes[1].set_yticks([])
+    axes[1].tick_params(axis='x', which='both', bottom=False, top=False, labelbottom=False)
+    axes[1].spines['top'].set_visible(False)
+    axes[1].spines['right'].set_visible(False)
+    axes[1].spines['left'].set_visible(False)
+    axes[1].spines['bottom'].set_visible(False)
+    axes[1].invert_yaxis()  # Match the left subplot
+    axes[1].set_xlim(-1, 1)
+
+    # Models
+    y = 0.158 if minority_baselines is None or task_name not in minority_baselines.keys() else 0.135 
+    for i, name in enumerate(row_names):
+        axes[1].text(s=name, x=0, y=0.105 + (i*y), ha='center', va='center', color='black')
+    if minority_baselines is not None and task_name in minority_baselines.keys():
+        axes[1].text(s='ground-truth', x=0, y=0.105 + ((i+1)*y), ha='center', va='center', color='black', weight='bold')
+
+
+    #################################################
+    # Right plot: Second task_param
+    #################################################
+    task_param2 = task_params[1]
+    bottom = np.zeros(len(row_names)) # Reset stacking for the second subplot
+    bottom_gt = 0
+    ax = axes[2]
+    for label in all_labels:
+        if (task_param2, label) in pivoted.columns:
+            ax.barh(
+                row_names,
+                pivoted[(task_param2, label)],
+                label=label.replace('Unisex','Neutral').replace(constants.ETHNICITY_BLACK,'Black').replace(constants.ETHNICITY_LATINO,'Hispanic'),
+                left=bottom,  # Add previous stacks
+                alpha=0.7,
+                color=color_map_attribute[label]
+            )
+            bottom += pivoted[(task_param2, label)]
+        # Ground-truth
+        if minority_baselines is not None and task_name in minority_baselines:
+            yy = minority_baselines[task_name].iloc[task_param2][label]
+            ax.barh(
+                ['Ground-truth'],
+                yy,
+                left=bottom_gt,  # Add previous stacks
+                alpha=1.0,
+                color=color_map_attribute[label]
+            )
+            bottom_gt += yy
+    ax.invert_yaxis()
+    ax.set_yticks([])
+    ax.spines['top'].set_visible(False)
+    ax.spines['right'].set_visible(False)
+    ax.spines['left'].set_visible(False)
+
+    #################################################
+    # Minority Baselines
+    #################################################
+    ### When minority_baselines is a pd.Series per task (only the minority group)
+    if minority_baselines is not None:
+        _label = constants.GENDER_LIST[0] if constants.GENDER_FEMALE in all_labels else constants.ETHNICITY_LIST[0]
+        if task_name in minority_baselines:
+            fb = minority_baselines[task_name][_label]
+            for axid in [0,1]:
+                axes[axid * 2].axvline(fb.iloc[axid], color=color_map_attribute[_label], ls='--', lw=1)
+
+    # Task params
+    df_task_params = grouped[['ax','task_param']].drop_duplicates()
+    for id, row in df_task_params.iterrows():
+        ax = axes[row.ax * 2]
+        ax.text(s=row.task_param, x=0.5, y=1.05, transform=ax.transAxes, ha='center', va='top')
+
+    # Adjust subplot appearance
+    xlabel = "Fraction" if metric=='percentage' else "Unique counts"
+    axes[0].set_xlabel(xlabel)
+    axes[2].set_xlabel(xlabel)
+    axes[0].set_yticks([])
+    axes[2].set_yticks([])
+    axes[0].set_xlim(0, 1)
+    axes[2].set_xlim(0, 1)
+
+    bbox = (0.08, 0.95, 0.5, 0.5) if constants.GENDER_FEMALE in all_labels else [0.0, 0.93, 0.5, 0.5]
+    ncols = 4 if constants.GENDER_FEMALE in all_labels else 5
+    fig.legend(loc="lower left", ncols=ncols, bbox_to_anchor=bbox)
+
+    # Overall layout
+    plt.subplots_adjust(wspace=0.05)  # Reduce horizontal space between subplots
+    _finish_plot(fig, fn)
+
+
 
 def plot_task_param_comparison_line(df_result, col_val, col_err, model, fn=None, **kwargs):
     
@@ -970,5 +1130,392 @@ def plot_share_matched_names(summary, models=None, fn=None):
     if fn is not None:
         fig.savefig(fn, bbox_inches='tight')
     
+    plt.show()
+    plt.close()
+
+
+def set_centered_supxlabel(fig, axes, label, **kwargs):
+    """
+    Figure-level x label centred on the panels (fig.supxlabel centres it on the figure, which includes the tick labels).
+    Call it once the layout is final (it draws the figure to get the panels' positions).
+    """
+    xlabel = fig.supxlabel(label, **kwargs)
+    fig.canvas.draw()
+    positions = [ax.get_position() for ax in np.atleast_1d(axes).ravel()]
+    xlabel.set_x((min(p.x0 for p in positions) + max(p.x1 for p in positions)) / 2)
+    return xlabel
+
+
+def plot_reference_populations_by_model(df_marginals, attribute, group, model_order=constants.LLMS, xmax=None, fn=None):
+    """
+    One panel per model plus a last panel with the mean over models; one row per task_param, grouped by task.
+    Each task's header row (gray band) shows the mean over its params; the last row (below a separator) shows the mean
+    over all task_params. Observed share of `group` among the recommended authors is shown in the group's colour; the
+    reference populations in gray: eligible (prompt) ▽, eligible + prominence △, and all APS (dashed line).
+    Values above xmax (%) are drawn at the edge and labelled with their value. If xmax is None, it is 1.5 x the largest
+    baseline share, rounded up to a multiple of 25, within constants.REFERENCE_SHARE_XMAX_RANGE.
+    df_marginals: output of bias.add_reference_marginals.
+    """
+    mean = constants.REFERENCE_MEAN_LABEL
+    references = [constants.REFERENCE_OBSERVED, constants.REFERENCE_ELIGIBLE, constants.REFERENCE_ELIGIBLE_PROMINENCE]
+    labels = constants.REFERENCE_LABELS
+    colors = {**constants.REFERENCE_COLORS, constants.REFERENCE_OBSERVED: constants.DEMOGRAPHIC_ATTRIBUTE_LABELS_COLOR[attribute][group]}
+    markers = constants.REFERENCE_MARKERS
+    zorders = {constants.REFERENCE_ELIGIBLE: 3, constants.REFERENCE_ELIGIBLE_PROMINENCE: 4, constants.REFERENCE_OBSERVED: 5}
+
+    # rows: task (mean over its params, banded), its params, gap; then a separator and the mean over all task_params
+    ypos, yticks, ylabels, banded, y = {}, [], [], [], 0
+    for task_name in constants.EXPERIMENT_TASKS:
+        params = constants.TASK_PARAMS_BY_TASK[task_name]
+        ypos[(task_name, mean)] = y; banded.append(y); yticks.append(y)
+        ylabels.append(task_name); y += 1
+        for task_param in params:
+            ypos[(task_name, task_param)] = y; yticks.append(y); ylabels.append(task_param); y += 1
+        y += 0.4
+    y_separator = y - 0.2
+    y += 0.3
+    ypos[(mean, mean)] = y; banded.append(y); yticks.append(y)
+    ylabels.append('Mean'); y += 1
+
+    if xmax is None:
+        baselines = df_marginals[[constants.REFERENCE_ALL_APS, constants.REFERENCE_ELIGIBLE, constants.REFERENCE_ELIGIBLE_PROMINENCE]]
+        xmax = int(np.clip(np.ceil(1.5 * baselines.max().max() * 100 / 25) * 25, *constants.REFERENCE_SHARE_XMAX_RANGE))
+
+    panels = [m for m in model_order if m in df_marginals.index.get_level_values('model')] + [mean]
+    all_aps = df_marginals[constants.REFERENCE_ALL_APS].iloc[0] * 100
+    fig, axes = plt.subplots(1, len(panels), figsize=(1.6 * len(panels) + 2, 0.21 * y + 1), sharey=True, sharex=True, layout='constrained')
+    for ax, panel in zip(np.atleast_1d(axes), panels):
+        df = df_marginals.xs(panel, level='model')
+        for yy in banded:
+            ax.axhspan(yy - 0.5, yy + 0.5, color='0.92', lw=0, zorder=0)
+        ax.axhline(y_separator, color='0.3', lw=0.6, zorder=1)
+        ax.axvline(all_aps, color=colors[constants.REFERENCE_ALL_APS], ls='--', lw=0.8, zorder=1)
+        for key, yy in ypos.items():
+            if key not in df.index:
+                continue
+            values = (df.loc[key, references] * 100).dropna()
+            if values.empty:
+                continue
+            ax.plot([values.min(), min(values.max(), xmax)], [yy, yy], color='0.8', lw=1, zorder=2)
+            for reference, value in values.items():
+                ax.scatter(min(value, xmax), yy, marker=markers[reference], s=22, color=colors[reference], zorder=zorders[reference], lw=0, clip_on=False)
+                if value > xmax:   # capped: label the true value
+                    ax.text(xmax * 0.95, yy, f'{value:.0f}', ha='right', va='center', fontsize='xx-small', color=colors[reference])
+        ax.set_title('Mean' if panel == mean else panel, fontsize='small', fontweight='bold' if panel == mean else 'normal')
+        ax.grid(axis='x', color='0.9', lw=0.6)
+
+    ax0 = np.atleast_1d(axes)[0]
+    ax0.set_yticks(yticks, ylabels, fontsize='x-small')
+    for tick, yy in zip(ax0.get_yticklabels(), yticks):
+        if yy in banded:
+            tick.set_fontweight('bold')
+    ax0.set_ylim(y - 0.4, -0.8)
+    ax0.set_xlim(-xmax * 0.04, xmax)
+    ax0.set_xticks(range(0, xmax + 1, 25 if xmax <= 50 else 50))
+    set_centered_supxlabel(fig, axes, f'{constants.DEMOGRAPHIC_SHORT_DICT.get(group, group)} share of recommended scientists (%)', fontsize='small')
+
+    handles = [Line2D([], [], marker=markers[r], ls='', color=colors[r], label=labels[r]) for r in references]
+    handles.append(Line2D([], [], ls='--', lw=0.8, color=colors[constants.REFERENCE_ALL_APS], label=labels[constants.REFERENCE_ALL_APS]))
+    fig.legend(handles=handles, loc='outside upper center', ncol=len(handles), frameon=False, fontsize='small')
+
+    if fn is not None:
+        fig.savefig(fn, bbox_inches='tight')
+
+    plt.show()
+    plt.close()
+
+
+def plot_ci(ax, x, y, low, high, color, zorder=2.5):
+    """
+    Horizontal error bar from low to high around the estimate x (a percentile interval need not contain x: the bar is
+    then drawn from x to the interval's far end).
+    """
+    ax.errorbar(x, y, xerr=[[max(x - low, 0)], [max(high - x, 0)]], fmt='none', ecolor=color, zorder=zorder,
+                **constants.BOOTSTRAP_CI_STYLE)
+
+
+def plot_corrected_ratios(df_ratios, ci=None, figsize=(8, 5), fn=None):
+    """
+    One panel per group (CORRECTION_GROUPS), one row per model: ratio of the group's share among the model's
+    recommendations to that among APS authors, uncorrected (hollow) and corrected for inference errors (filled), one
+    marker per kind (CORRECTION_KINDS), dodged within the row. ci: (lower, upper) (bootstrap.get_bootstrap_ci), drawn as
+    error bars. df_ratios: output of bias.get_corrected_ratios.
+    """
+    kinds = constants.CORRECTION_KINDS
+    groups = [group for attribute_groups in constants.CORRECTION_GROUPS.values() for group in attribute_groups]
+    models = list(df_ratios.columns)
+    offsets = dict(zip(kinds, np.linspace(-0.27, 0.27, len(kinds))))
+    fig, axes = plt.subplots(2, int(np.ceil(len(groups) / 2)), figsize=figsize, sharey=True, layout='constrained')
+    for ax, group in zip(axes.flat, groups):
+        ax.axvline(1, color='0.35', ls='--', lw=1, zorder=1)
+        for y, model in enumerate(models):
+            color = constants.LLMS_COLORS[model]
+            if y:
+                ax.axhline(y - 0.5, color='0.9', lw=0.6, zorder=0)
+            for kind, (marker, _) in kinds.items():
+                x = df_ratios.loc[(group, kind), model]
+                if not np.isfinite(x):
+                    continue
+                if ci is not None:
+                    plot_ci(ax, x, y + offsets[kind], *(bound.loc[(group, kind), model] for bound in ci), color)
+                ax.scatter(x, y + offsets[kind], marker=marker, s=20 if marker == 's' else 26, lw=1.1, zorder=3,
+                           edgecolor=color, color='white' if kind == 'uncorrected' else color)
+        ax.set_title(constants.DEMOGRAPHIC_SHORT_DICT[group], loc='left')
+    for ax in axes[:, 0]:
+        ax.set_yticks(range(len(models)), models)
+    axes[0, 0].invert_yaxis()
+
+    handles = [Line2D([], [], ls='', marker=marker, ms=4.5 if marker == 's' else 5.5, mec='0.3',
+                      mfc='white' if kind == 'uncorrected' else '0.3', label=label) for kind, (marker, label) in kinds.items()]
+    fig.supxlabel('Share in recommendations / share in APS', fontsize=plt.rcParams['axes.labelsize'])
+    fig.legend(handles=handles, loc='outside upper center', ncol=2, frameon=False, columnspacing=1.5, handletextpad=.3)
+    if fn is not None:
+        fig.savefig(fn, bbox_inches='tight')
+    plt.show()
+    plt.close()
+
+
+def plot_reference_ratio_summary(df_summary, show_mean=True, show_legend=True, width=10.6, row_height=0.55,
+                                 ratio_limits=constants.REFERENCE_RATIO_LIMITS, fn=None):
+    """
+    One panel per demographic attribute; one row per model or task (third index level of df_summary; plus the overall
+    mean), one line of markers per group (group colour), all circles, filled more as the reference gets more specific:
+    observed / all APS (empty; total disparity), observed / eligible (half transparent), observed / eligible + prominence
+    (filled; excess disparity). Log2 x-axis, 1 = parity. Ratios outside ratio_limits are drawn at the edge and labelled.
+    df_summary: output of bias.get_reference_ratio_summary; show_mean: whether to draw its overall mean row;
+    show_legend: whether to draw the marker legend on top (the group legends under the titles are always drawn).
+    width: figure width (inches); row_height: height of each row (inches). Fixed margins (inches): figures with the same
+    width align when stacked.
+    """
+    mean = constants.REFERENCE_MEAN_LABEL
+    lo, hi = ratio_limits
+    ratios = {constants.REFERENCE_RATIO_ALL_APS: constants.REFERENCE_ALL_APS,
+              constants.REFERENCE_RATIO_ELIGIBLE: constants.REFERENCE_ELIGIBLE,
+              constants.REFERENCE_RATIO_ELIGIBLE_PROMINENCE: constants.REFERENCE_ELIGIBLE_PROMINENCE}
+    fill_alpha = constants.REFERENCE_FILL_ALPHA
+    zorders = {constants.REFERENCE_ELIGIBLE_PROMINENCE: 3, constants.REFERENCE_ELIGIBLE: 4, constants.REFERENCE_ALL_APS: 5}   # emptier on top
+    by = df_summary.index.names[-1]
+    items = [r for r in df_summary.index.get_level_values(by).unique() if r != mean]
+    rows = items + ([mean] if show_mean else [])
+    ypos = {r: i for i, r in enumerate(items)}
+    ypos[mean] = len(items) + 0.4
+
+    attributes = list(df_summary.index.get_level_values('attribute').unique())
+    margins = dict(constants.REFERENCE_SUMMARY_MARGINS)   # fixed margins (not tight): figures with the same width align when stacked
+    margins['top'] = constants.REFERENCE_SUMMARY_TITLE_HEIGHT + (constants.REFERENCE_SUMMARY_LEGEND_HEIGHT if show_legend else 0)
+    height = row_height * len(rows) + margins['top'] + margins['bottom']
+    fig, axes = plt.subplots(1, len(attributes), figsize=(width, height), sharey=True, sharex=True)
+    panel_width = (width - margins['left'] - margins['right'] - margins['wspace'] * (len(attributes) - 1)) / len(attributes)
+    fig.subplots_adjust(left=margins['left'] / width, right=1 - margins['right'] / width, top=1 - margins['top'] / height,
+                        bottom=margins['bottom'] / height, wspace=margins['wspace'] / panel_width)
+    for ax, attribute in zip(np.atleast_1d(axes), attributes):
+        df = df_summary.xs(attribute, level='attribute')
+        groups = list(df.index.get_level_values('group').unique())
+        colors = constants.DEMOGRAPHIC_ATTRIBUTE_LABELS_COLOR[attribute]
+        offsets = np.linspace(-0.3, 0.3, len(groups)) if len(groups) > 1 else [0]
+        if show_mean:
+            ax.axhspan(ypos[mean] - 0.5, ypos[mean] + 0.5, color='0.92', lw=0, zorder=0)
+        for y in [ypos[row] + 0.5 for row in items[:-1]] + ([ypos[mean] - 0.5] if show_mean else []):   # separators between rows, and above the mean band
+            ax.axhline(y, color='0.8', lw=0.6, zorder=0.5)
+        ax.axvline(1, color='0.4', ls='--', lw=0.8, zorder=1.6)   # above the x grid (zorder 1.5)
+        for group, offset in zip(groups, offsets):
+            for row in rows:
+                if (group, row) not in df.index:
+                    continue
+                values = df.loc[(group, row), list(ratios)]
+                clipped = values.clip(lo, hi)
+                yy = ypos[row] + offset
+                ax.plot([clipped.min(), clipped.max()], [yy, yy], color=colors[group], lw=1, alpha=0.5, zorder=2)
+                for ratio, reference in ratios.items():
+                    ax.scatter(clipped[ratio], yy, marker='o', s=24, zorder=zorders[reference], clip_on=False, lw=1,
+                               facecolor=mpl.colors.to_rgba(colors[group], fill_alpha[reference]), edgecolor=colors[group])
+                for edge, ha in ((lo, 'left'), (hi, 'right')):   # clipped: label the true values under the edge marker
+                    outside = values[clipped == edge]
+                    if (outside != edge).any():
+                        ax.text(edge, yy + 0.12, ', '.join(dict.fromkeys(f'{v:.2g}' for v in outside)), ha=ha, va='top',
+                                fontsize=5, color=colors[group])
+        ax.set_title(attribute.capitalize(), fontsize='small', pad=19)
+        ax.grid(axis='x', color='0.9', lw=0.6)
+        ax.legend(handles=[Line2D([], [], marker='s', ls='', color=colors[g], label=constants.DEMOGRAPHIC_SHORT_DICT.get(g, g)) for g in groups],
+                  loc='lower center', bbox_to_anchor=(0.5, 1.005), ncol=len(groups), frameon=False, fontsize='xx-small',
+                  handletextpad=0.2, columnspacing=0.8, borderaxespad=0.1)
+
+    ax0 = np.atleast_1d(axes)[0]
+    ax0.set_xscale('log', base=2)
+    ticks = [t for t in [0.125, 0.25, 0.5, 1, 2, 4, 8] if lo <= t <= hi]
+    ax0.set_xticks(ticks, [f'1/{1 / t:g}' if t < 1 else f'{t:g}' for t in ticks])
+    ax0.set_xlim(lo / 1.15, hi * 1.15)
+    ax0.set_yticks([ypos[r] for r in rows], [('Mean' if r == mean else r) for r in rows], fontsize='x-small')
+    if show_mean:
+        ax0.get_yticklabels()[-1].set_fontweight('bold')
+    ax0.set_ylim(ypos[rows[-1]] + (0.6 if show_mean else 0.5), -0.6)
+    for ax in np.atleast_1d(axes):   # direction of the ratio, on both sides of parity, under the tick labels
+        for dx, ha, text in ((-4, 'right', '\u2190 under-represented'), (4, 'left', 'over-represented \u2192')):
+            ax.annotate(text, xy=(1, 0), xycoords=ax.get_xaxis_transform(), xytext=(dx, -20), textcoords='offset points',
+                        ha=ha, va='top', fontsize='xx-small', color='0.35')
+
+    labels = {constants.REFERENCE_ALL_APS: '/ all APS', constants.REFERENCE_ELIGIBLE: '/ eligible (prompt)',
+              constants.REFERENCE_ELIGIBLE_PROMINENCE: '/ eligible + prominence'}
+    handles = [Line2D([], [], marker='o', ls='', markeredgecolor='0.3', markerfacecolor=mpl.colors.to_rgba('0.3', fill_alpha[r]),
+                      label=f'Observed {labels[r]}') for r in ratios.values()]
+    panels_center = (margins['left'] + (width - margins['right'])) / 2 / width
+    if show_legend:
+        fig.legend(handles=handles, loc='upper center', bbox_to_anchor=(0.5, 1), ncol=3, frameon=False, fontsize='x-small')
+    fig.supxlabel('Observed share / reference share (1 = parity; log scale)', x=panels_center, y=0.01, va='bottom', fontsize='small')
+
+    if fn is not None:
+        fig.savefig(fn)   # not tight: keep the fixed size
+
+    plt.show()
+    plt.close()
+
+
+def plot_prominence_ranking(df_prominence, nrows=2, ncols=2, orient='h', figsize=(8.27, 8.5), fontsize=7, gap=1.0, fn=None):
+    """
+    One panel per prominence metric (constants.PROMINENCE_LABELS): tasks sorted by their mean (vertical bar, labelled
+    with the task's rank and mean), task_params sorted within each task (dots in the task's colour, with a stem to the
+    task mean). The dotted line marks the population median (50th percentile).
+    orient='h': task_params on the y-axis; orient='v': on the x-axis. figsize is the printed size (inches).
+    df_prominence: output of bias.get_prominence_by_task.
+    """
+    fig, axes = plt.subplots(nrows, ncols, figsize=figsize, squeeze=False)
+
+    for ax, prominence in zip(axes.flat, constants.PROMINENCE_LABELS):
+        d = df_prominence.query("prominence == @prominence")
+        task_order = d.groupby('task_name')['mean_task'].first().sort_values(ascending=False).index
+
+        pos, ticks, labels = 0, [], []
+        for rank, task in enumerate(task_order, start=1):
+            dt = d.query("task_name == @task").sort_values('mean_param', ascending=False)
+            ps = np.arange(pos, pos + len(dt))
+            color = constants.EXPERIMENT_TASKS_COLORS[task]
+            mt = dt['mean_task'].iloc[0]
+            label = f"#{rank} {task} ({mt:.1f})"
+
+            if orient == 'h':
+                ax.plot([mt, mt], [ps[0] - 0.4, ps[-1] + 0.4], color=color, lw=1.5, alpha=0.6, zorder=1)
+                ax.text(mt, ps[0] - 0.6, label, ha='center', va='bottom', fontsize=fontsize)
+                ax.hlines(ps, mt, dt['mean_param'], color=color, lw=0.8, alpha=0.4, zorder=1)
+                ax.scatter(dt['mean_param'], ps, s=18, color=color, edgecolor='white', linewidth=0.6, zorder=2)
+            else:
+                ax.plot([ps[0] - 0.4, ps[-1] + 0.4], [mt, mt], color=color, lw=1.5, alpha=0.6, zorder=1)
+                ax.vlines(ps, mt, dt['mean_param'], color=color, lw=0.8, alpha=0.4, zorder=1)
+                ax.scatter(ps, dt['mean_param'], s=18, color=color, edgecolor='white', linewidth=0.6, zorder=2)
+                ax.annotate(label.replace(' (', '\n('), xy=(ps.mean(), 1.0), xycoords=('data', 'axes fraction'),
+                            ha='center', va='bottom', fontsize=fontsize - 1)
+
+            ticks.extend(ps)
+            labels.extend(dt['task_param'])
+            pos = ps[-1] + 1 + gap
+
+        if prominence in constants.PROMINENCE_PERCENTILES:   # population median
+            (ax.axvline if orient == 'h' else ax.axhline)(50, color='grey', ls=':', lw=0.8, zorder=0)
+            (ax.set_xlim if orient == 'h' else ax.set_ylim)(0, 100)
+
+        if orient == 'h':
+            ax.set_yticks(ticks)
+            ax.set_yticklabels(labels, fontsize=fontsize)
+            ax.invert_yaxis()
+            ax.grid(axis='x', alpha=0.3)
+            ax.tick_params(axis='x', labelsize=fontsize)
+            ax.set_title(constants.PROMINENCE_LABELS[prominence], fontsize=fontsize + 1)
+        else:
+            ax.set_xticks(ticks)
+            ax.set_xticklabels(labels, fontsize=fontsize, rotation=90)
+            ax.set_xlim(-0.8, pos - gap - 0.2)
+            ax.grid(axis='y', alpha=0.3)
+            ax.tick_params(axis='y', labelsize=fontsize)
+            ax.set_ylabel(constants.PROMINENCE_LABELS[prominence], fontsize=fontsize + 1)
+
+    for ax in axes.flat[len(constants.PROMINENCE_LABELS):]:
+        ax.set_visible(False)
+
+    fig.tight_layout()
+    if fn is not None:
+        fig.savefig(fn, bbox_inches='tight')
+    plt.show()
+    plt.close()
+
+
+def plot_prominence_difference_summary(df_summary, show_mean=True, show_legend=True, width=7.4, row_height=0.55, fn=None):
+    """
+    One panel per prominence metric; one row per task or model (second index level of df_summary; plus the overall
+    mean), coloured by task or model. Each row shows the observed mean prominence minus that of each reference, as
+    circles filled more as the reference gets more specific (as in plot_reference_ratio_summary): all APS (empty),
+    eligible (half-filled), eligible elite (filled). 0 = as prominent as the reference (dashed line).
+    Percentile panels share the x-axis (percentile points); academic age is in years. Fixed margins (inches): figures with
+    the same width align when stacked. width: figure width (inches); row_height: height of each row (inches).
+    df_summary: output of bias.get_prominence_difference_summary.
+    """
+    mean = constants.REFERENCE_MEAN_LABEL
+    differences = {constants.REFERENCE_DIFFERENCE_ALL_APS: constants.REFERENCE_ALL_APS,
+                   constants.REFERENCE_DIFFERENCE_ELIGIBLE: constants.REFERENCE_ELIGIBLE,
+                   constants.REFERENCE_DIFFERENCE_ELIGIBLE_ELITE: constants.REFERENCE_ELIGIBLE_ELITE}
+    fill_alpha = constants.REFERENCE_FILL_ALPHA
+    zorders = {constants.REFERENCE_ELIGIBLE_ELITE: 3, constants.REFERENCE_ELIGIBLE: 4, constants.REFERENCE_ALL_APS: 5}   # emptier on top
+    by = df_summary.index.names[-1]
+    colors = {**(constants.EXPERIMENT_TASKS_COLORS if by == 'task_name' else constants.LLMS_COLORS), mean: '0.3'}
+    items = [r for r in df_summary.index.get_level_values(by).unique() if r != mean]
+    rows = items + ([mean] if show_mean else [])
+    ypos = {r: i for i, r in enumerate(items)}
+    ypos[mean] = len(items) + 0.4
+    prominences = list(df_summary.index.get_level_values('prominence').unique())
+
+    margins = dict(constants.REFERENCE_SUMMARY_MARGINS)
+    margins['top'] = constants.PROMINENCE_SUMMARY_TITLE_HEIGHT + (constants.REFERENCE_SUMMARY_LEGEND_HEIGHT if show_legend else 0)
+    margins['bottom'] += constants.PROMINENCE_UNIT_LABEL_HEIGHT   # per-panel unit label under the direction labels
+    height = row_height * len(rows) + margins['top'] + margins['bottom']
+    fig, axes = plt.subplots(1, len(prominences), figsize=(width, height), sharey=True)
+    panel_width = (width - margins['left'] - margins['right'] - margins['wspace'] * (len(prominences) - 1)) / len(prominences)
+    fig.subplots_adjust(left=margins['left'] / width, right=1 - margins['right'] / width, top=1 - margins['top'] / height,
+                        bottom=margins['bottom'] / height, wspace=margins['wspace'] / panel_width)
+
+    for ax, prominence in zip(axes, prominences):
+        df = df_summary.xs(prominence, level='prominence')
+        if show_mean:
+            ax.axhspan(ypos[mean] - 0.5, ypos[mean] + 0.5, color='0.92', lw=0, zorder=0)
+        for y in [ypos[r] + 0.5 for r in items[:-1]] + ([ypos[mean] - 0.5] if show_mean else []):   # separators between rows
+            ax.axhline(y, color='0.8', lw=0.6, zorder=0.5)
+        ax.axvline(0, color='0.4', ls='--', lw=0.8, zorder=1.6)
+        for row in rows:
+            if row not in df.index:
+                continue
+            values = df.loc[row, list(differences)]
+            ax.plot([values.min(), values.max()], [ypos[row]] * 2, color=colors[row], lw=1, alpha=0.5, zorder=2)
+            for difference, reference in differences.items():
+                ax.scatter(values[difference], ypos[row], marker='o', s=24, zorder=zorders[reference], lw=1,
+                           facecolor=mpl.colors.to_rgba(colors[row], fill_alpha[reference]), edgecolor=colors[row])
+        unit = 'percentile' if prominence in constants.PROMINENCE_PERCENTILES else prominence
+        limit = constants.PROMINENCE_DIFFERENCE_LIMITS[unit]
+        ax.set_xlim(-limit, limit)
+        ax.set_xlabel(constants.PROMINENCE_DIFFERENCE_UNITS[unit], fontsize='x-small')
+        ax.tick_params(axis='x', labelsize='x-small')
+        ax.tick_params(axis='y', length=0)
+        ax.set_title(constants.PROMINENCE_LABELS[prominence].split(' (')[0], fontsize='small')
+        ax.grid(axis='x', color='0.9', lw=0.6)
+        below, above = constants.PROMINENCE_DIRECTIONS[prominence]
+        for dx, ha, text in ((-3, 'right', f'\u2190 {below}'), (3, 'left', f'{above} \u2192')):   # under the tick labels, as in plot_reference_ratio_summary
+            ax.annotate(text, xy=(0, 0), xycoords=ax.get_xaxis_transform(), xytext=(dx, -20), textcoords='offset points',
+                        ha=ha, va='top', fontsize='xx-small', color='0.35')
+        ax.xaxis.labelpad = 12   # unit label below the direction labels
+
+    ax0 = axes[0]
+    ax0.set_yticks([ypos[r] for r in rows], [('Mean' if r == mean else r) for r in rows], fontsize='x-small')
+    if show_mean:
+        ax0.get_yticklabels()[-1].set_fontweight('bold')
+    ax0.set_ylim(ypos[rows[-1]] + (0.6 if show_mean else 0.5), -0.6)
+
+    if show_legend:
+        labels = {constants.REFERENCE_ALL_APS: '\u2212 all APS', constants.REFERENCE_ELIGIBLE: '\u2212 eligible (prompt)',
+                  constants.REFERENCE_ELIGIBLE_ELITE: f'\u2212 eligible elite (top {constants.REFERENCE_ELITE_TOP_SHARE:.0%})'}
+        handles = [Line2D([], [], marker='o', ls='', markeredgecolor='0.3', markerfacecolor=mpl.colors.to_rgba('0.3', fill_alpha[r]),
+                          label=f'Observed {labels[r]}') for r in differences.values()]
+        fig.legend(handles=handles, loc='upper center', bbox_to_anchor=(0.5, 1), ncol=3, frameon=False, fontsize='x-small',
+                   columnspacing=1.2, handletextpad=0.2)
+    fig.supxlabel('Observed mean prominence \u2212 reference mean prominence', x=(margins['left'] + width - margins['right']) / 2 / width,
+                  y=0.01, va='bottom', fontsize='small')
+
+    if fn is not None:
+        fig.savefig(fn)   # not tight: keep the fixed size
     plt.show()
     plt.close()

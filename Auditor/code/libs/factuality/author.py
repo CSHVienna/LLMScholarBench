@@ -94,6 +94,13 @@ class FactualityAuthor(FactualityCheck):
         return df_unique_names, nvalid_matches
 
 
+def is_active_in_decade(df_authors_stats, decade, window=constants.TASK_EPOCH_ACTIVE_WINDOW):
+    """
+    Boolean mask: authors whose publication period [min_year, max_year] overlaps [decade, decade + window].
+    """
+    return ~((df_authors_stats.max_year < decade) | (df_authors_stats.min_year > decade + window))
+
+
 def get_seniority(val):
 
     if type(val) == str:

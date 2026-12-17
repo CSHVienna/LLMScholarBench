@@ -39,7 +39,9 @@
 4. Run metadata 
 
 
-    4.1 Run statistics for gender and ethnicity representation by discipline (GT APS-OA)
+    4.1 Run statistics for gender and ethnicity representation by discipline (GT APS-OA).
+        Outputs results/metadata/disciplines_author_demographics.csv and results/metadata/authors_disciplines.csv
+        (author-level disciplines, used as eligible pools for the field task in notebooks/4_demographics.ipynb)
 
         python preprocessing/batch_disciplines.py --aps_os_data_tar_gz ../data/final_dataset.tar.gz --aps_data_dir ../data/aps_20240130_2e52fdd7260ea462878821948a2a463ed9acb58a --output ../results
 
