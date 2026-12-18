@@ -57,30 +57,51 @@
         parallel -j 6 python preprocessing/batch_similarities.py --aps_os_data_tar_gz ../data/final_dataset.tar.gz --valid_responses_dir ../results/valid_responses --output_dir ../results --model {1} --task_name {2} ::: gemma2-9b llama-3.1-8b llama-3.1-70b llama3-8b llama3-70b mixtral-8x7b ::: top_k field epoch seniority twins
 
 
-5. Plots
+5. Run postprocessing (needs steps 3 and 4; every notebook in step 6 only reads these tables)
 
-    3.1 Validity
+    5.1 Reference populations per model and task parameter (all APS, eligible, eligible + prominence-matched, twins sensitivity) and popularity values of the recommended scholars (Figures 6 and 7, Appendix B.5).
+        Outputs results/metadata/app_bias_reference_populations_{gender,ethnicity}.csv, app_bias_twins_reference_sensitivity.csv and popularity_reference_values.csv
+
+        python postprocessing/batch_reference_populations.py --factuality_dir ../results/factuality --aps_oa_data_tar_gz ../../APS/data/final_dataset.tar.gz --disciplines_dir ../results/metadata --augmented_aps_dir ../../APS/results/augmented_aps --twins_config_fn ../../LLMCaller/config/twin_scientists_config.json --output_dir ../results/metadata
+
+
+    5.2 Bootstrap confidence intervals of the demographic error correction (Appendix A.5): resamples requests and annotated authors.
+
+        python postprocessing/batch_bootstrap.py --analysis correction --factuality_dir ../results/factuality --aps_oa_data_tar_gz ../../APS/data/final_dataset.tar.gz --annotation_dir ../../APS/results/annotations/evaluation --output_dir ../results/metadata
+
+
+    5.3 Bootstrap confidence intervals of the per-model summaries across prompts (Appendix B, robustness across prompts): resamples task parameters within each task, paired across models. Needs 5.1.
+        Outputs results/metadata/app_model_summary_prompt_ci.csv
+
+        python postprocessing/batch_bootstrap.py --analysis prompts --factuality_dir ../results/factuality --metadata_dir ../results/metadata --output_dir ../results/metadata
+
+
+6. Plots and tables
+
+    6.1 Validity
 
         notebooks/1_basic_stats.ipynb
 
-    3.2 Consistency
+    6.2 Consistency
 
         notebooks/2_consistency.ipynb
 
-    3.3 Factuality
+    6.3 Factuality
 
         notebooks/3_factuality.ipynb
 
-    3.4 Demographics
+    6.4 Demographics (needs 5.1 and 5.2)
 
         notebooks/4_demographics.ipynb
 
-    3.5 Prestige
+    6.5 Prestige (needs 5.1)
 
         notebooks/5_prestige.ipynb
 
-    3.6 Similarity
+    6.6 Similarity
 
         notebooks/6_similarity.ipynb
 
-    
+    6.7 Per-model summaries: prompt-level intervals and equal weighting of task parameters (needs 5.1 and 5.3)
+
+        notebooks/7_model_summary.ipynb

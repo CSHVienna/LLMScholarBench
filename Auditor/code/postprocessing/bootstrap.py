@@ -1,7 +1,9 @@
 """
-Bootstrap uncertainty intervals for statistics of the LLM recommendations: requests are resampled with replacement
-within each model x task_param, and the statistic is recomputed on every resample. Other sources of uncertainty (e.g.
-the correction matrices estimated from annotated authors) are resampled together through per-replicate arguments.
+Bootstrap uncertainty intervals for statistics of the LLM recommendations: the data are resampled with replacement and
+the statistic is recomputed on every resample. Two resampling units: the requests within each model x task_param
+(resample_requests), or the prompts (task_params) within each task (resample_prompts), the unit for per-model
+summaries, since repeated requests of the same prompt are not independent. Other sources of uncertainty (e.g. the
+correction matrices estimated from annotated authors) are resampled together through per-replicate arguments.
 """
 import numpy as np
 from joblib import Parallel, delayed, effective_n_jobs
@@ -24,11 +26,34 @@ def resample_requests(df_llm_authors, rng):
     return df
 
 
-def get_bootstrap_replicates(statistic, df_llm_authors, n_boot=constants.BOOTSTRAP_N, seed=constants.BOOTSTRAP_SEED,
-                             n_jobs=constants.BOOTSTRAP_N_JOBS, replicate_kwargs=None, **kwargs):
+def resample_prompts(prompt_tables, rng):
     """
-    statistic(df_llm_authors, **kwargs), a DataFrame, on n_boot resamples of the requests (resample_requests), in
-    parallel. replicate_kwargs: {argument: sequence of at least n_boot values}, one value per replicate (e.g. resampled
+    One bootstrap sample of the prompts: the task_params of each task drawn with replacement, the same draw for every
+    model and every table, so that contrasts between models are paired. prompt_tables: {key: DataFrame with one row per
+    model x task_param (x label), with task_name and task_param as columns or index levels}. A prompt drawn several times
+    counts as several prompts: each draw gets its own task_param (task_param + BOOTSTRAP_DRAW_SEPARATOR + draw).
+    """
+    def flat(df):
+        return df.reset_index() if any(name is not None for name in df.index.names) else df
+
+    prompts = io.pd.concat([flat(df)[['task_name', 'task_param']] for df in prompt_tables.values()]).drop_duplicates()
+    groups = prompts.groupby('task_name', observed=True).indices.values()
+    drawn = prompts.iloc[np.concatenate([rng.choice(g, len(g)) for g in groups])].assign(draw=lambda d: np.arange(len(d)))
+
+    def resample(df):
+        index = [name for name in df.index.names if name is not None]
+        df = drawn.merge(flat(df), on=['task_name', 'task_param'])
+        df['task_param'] = df['task_param'].astype(str) + constants.BOOTSTRAP_DRAW_SEPARATOR + df.pop('draw').astype(str)
+        return df.set_index(index) if index else df
+
+    return {key: resample(df) for key, df in prompt_tables.items()}
+
+
+def get_bootstrap_replicates(statistic, data, resample=resample_requests, n_boot=constants.BOOTSTRAP_N,
+                             seed=constants.BOOTSTRAP_SEED, n_jobs=constants.BOOTSTRAP_N_JOBS, replicate_kwargs=None, **kwargs):
+    """
+    statistic(resample(data, rng), **kwargs), a DataFrame, on n_boot resamples (resample_requests: data are the
+    recommendations; resample_prompts: data are per-prompt tables), in parallel. replicate_kwargs: {argument: sequence of at least n_boot values}, one value per replicate (e.g. resampled
     correction matrices, from get_replicates), so that several sources of uncertainty are resampled together.
     Returns the statistics stacked with an outer index level BOOTSTRAP_REPLICATE.
     """
@@ -36,7 +61,7 @@ def get_bootstrap_replicates(statistic, df_llm_authors, n_boot=constants.BOOTSTR
     seeds = np.random.SeedSequence(seed).spawn(n_boot)
 
     def run(replicates):
-        return [statistic(resample_requests(df_llm_authors, np.random.default_rng(seeds[b])), **kwargs,
+        return [statistic(resample(data, np.random.default_rng(seeds[b])), **kwargs,
                           **{argument: values[b] for argument, values in replicate_kwargs.items()}) for b in replicates]
 
     chunks = np.array_split(np.arange(n_boot), effective_n_jobs(n_jobs))

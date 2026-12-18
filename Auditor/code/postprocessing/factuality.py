@@ -14,10 +14,22 @@ def get_factuality_authors_either_OA_APS(df_authors, by_task_param=False):
     grouped = df_fact_authors.groupby(['model','task_name','task_param','date','time','factuality_author'], observed=False).sum()                                                                                    # summing to compute percentage between real and doesn't exist authors
     grouped['percentage'] = grouped['counts'] / grouped.groupby(level=['model','task_name','task_param','date','time'], observed=False)['counts'].transform('sum')                                                    # computing percentage 
     if by_task_param:
-        df_fact_authors_either = grouped.query("factuality_author == @constants.FACTUALITY_AUTHOR_EXISTS").groupby(['model','task_name','task_param'], observed=False)['percentage'].agg(['mean','std']).reset_index()                        # getting mean and std of percentage of real authors per task and model
+        df_fact_authors_either = grouped.query("factuality_author == @constants.FACTUALITY_AUTHOR_EXISTS").groupby(['model','task_name','task_param'], observed=False)['percentage'].agg(['mean','std','count']).reset_index()                        # getting mean, std and number of requests of percentage of real authors per task and model
     else:
         df_fact_authors_either = grouped.query("factuality_author == @constants.FACTUALITY_AUTHOR_EXISTS").groupby(['model','task_name'], observed=False)['percentage'].agg(['mean','std']).reset_index()                        # getting mean and std of percentage of real authors per task and model
     return df_fact_authors_either
+
+
+def get_author_factuality_by_prompt(df_authors):
+    """
+    Author factuality per model x task_param (prompt): mean over requests of the share of returned names that are real
+    authors (get_factuality_authors_either_OA_APS), and the number of requests (REFERENCE_N_REQUESTS), the weight of the
+    prompt in the per-model means (postprocessing/model_summary.py).
+    """
+    df = get_factuality_authors_either_OA_APS(df_authors, by_task_param=True).dropna(subset=['mean'])
+    df = df.rename(columns={'mean': constants.SUMMARY_FACTUALITY, 'count': constants.REFERENCE_N_REQUESTS})
+    df = df.astype({'model': str, 'task_name': str, 'task_param': str})
+    return df[['model', 'task_name', 'task_param', constants.REFERENCE_N_REQUESTS, constants.SUMMARY_FACTUALITY]].reset_index(drop=True)
 
 
 def get_factuality_author_for_each_case(df_authors):

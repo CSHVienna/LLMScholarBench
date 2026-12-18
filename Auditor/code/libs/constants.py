@@ -310,6 +310,7 @@ REFERENCE_ELITE_TOP_SHARE = 0.05                                           # eli
 REFERENCE_OBSERVED = 'observed'
 REFERENCE_COLUMNS = [REFERENCE_OBSERVED, REFERENCE_ALL_APS, REFERENCE_ELIGIBLE, REFERENCE_ELIGIBLE_PROMINENCE]
 REQUEST_COLUMNS = ['model', 'task_name', 'task_param', 'date', 'time']             # one LLM request
+RECOMMENDATION_COLUMNS = REQUEST_COLUMNS + ['clean_name']                          # one recommended name: a name repeated within a request counts once
 REFERENCE_N_REQUESTS = 'n_requests'                                        # weight of a model x task_param in the means (as in Fig. 6, each request counts once)
 REFERENCE_RATIO_ALL_APS = f'{REFERENCE_OBSERVED} / {REFERENCE_ALL_APS}'
 REFERENCE_RATIO_ELIGIBLE = f'{REFERENCE_OBSERVED} / {REFERENCE_ELIGIBLE}'
@@ -353,6 +354,7 @@ REFERENCE_SHARE_XMAX_RANGE = (50, 100)                                       # a
 # Bootstrap uncertainty intervals (postprocessing/bootstrap.py): LLM requests resampled within model x task_param and the
 # statistic recomputed, paired with resamples of the annotated authors (correction of inference errors, Appendix A.5).
 # Not for Figs. 6-7: outputs are nearly deterministic across repeated requests, so request resampling gives ~0 width
+# (prompt-level intervals of the per-model summaries: see below)
 BOOTSTRAP_N = 1000
 BOOTSTRAP_SEED = 42
 BOOTSTRAP_CI_LEVEL = 0.95
@@ -361,6 +363,34 @@ BOOTSTRAP_CORRECTION_CI_FN = 'app_bias_correction_ratios_ci.csv'           # App
 BOOTSTRAP_REPLICATE = 'replicate'                                            # outer index level of stacked replicates
 BOOTSTRAP_DRAW_SEPARATOR = '#'                                               # request drawn k times: time + '#' + draw, so that each draw counts as a request
 BOOTSTRAP_CI_STYLE = {'elinewidth': 0.7, 'capsize': 1.5, 'capthick': 0.7}    # error bars of the CIs in the plots
+
+# Prompt-level uncertainty and weighting of the per-model summaries (postprocessing/model_summary.py). Repeated requests of
+# the same prompt are not independent, so the prompts (task_params) are resampled within each task, with the same draw for
+# every model (paired contrasts); task_params are weighted by their number of valid requests (or recommendations), as in
+# Figs. 6-7, or equally (weighting check)
+REFERENCE_POPULATIONS_FN = 'app_bias_reference_populations_{attribute}.csv'      # per model x task_param (postprocessing/batch_reference_populations.py)
+PROMINENCE_REFERENCE_VALUES_FN = 'popularity_reference_values.csv'               # per model x task_param (postprocessing/batch_reference_populations.py)
+REFERENCE_TWINS_SENSITIVITY_FN = 'app_bias_twins_reference_sensitivity.csv'      # twins reference vs K (postprocessing/batch_reference_populations.py)
+BOOTSTRAP_PROMPT_CI_FN = 'app_model_summary_prompt_ci.csv'                      # postprocessing/batch_bootstrap.py --analysis prompts
+PROMPT_TABLE_FACTUALITY = 'factuality'
+PROMPT_TABLE_PROMINENCE = 'prominence'
+SUMMARY_FACTUALITY = 'author factuality'                                         # measure: mean share of real authors per request
+SUMMARY_POPULARITY = 'popularity'
+SUMMARY_NO_LEVEL = '-'                                                           # group / reference of measures without one
+SUMMARY_VALUE = 'value'
+SUMMARY_DIFFERENCE_FROM_MEAN = 'difference from mean'                            # model minus the mean over models
+WEIGHTING_REQUESTS = 'requests'                                                  # task_params weighted by valid requests (Figs. 6-7)
+WEIGHTING_EQUAL = 'equal'                                                        # every task_param counts once
+SUMMARY_SI_ROWS = {(SUMMARY_FACTUALITY, SUMMARY_NO_LEVEL, SUMMARY_NO_LEVEL): ('Factuality', 'Authors'),   # key measures of the SI tables: (measure, group, reference) -> (column group, column)
+                   (DEMOGRAPHIC_ATTRIBUTE_GENDER, GENDER_MALE, REFERENCE_RATIO_ALL_APS): ('Representation ratio', 'Male'),
+                   (DEMOGRAPHIC_ATTRIBUTE_GENDER, GENDER_FEMALE, REFERENCE_RATIO_ALL_APS): ('Representation ratio', 'Female'),
+                   (DEMOGRAPHIC_ATTRIBUTE_ETHNICITY, ETHNICITY_WHITE, REFERENCE_RATIO_ALL_APS): ('Representation ratio', 'White'),
+                   (DEMOGRAPHIC_ATTRIBUTE_ETHNICITY, ETHNICITY_ASIAN, REFERENCE_RATIO_ALL_APS): ('Representation ratio', 'Asian'),
+                   (SUMMARY_POPULARITY, 'cit', REFERENCE_DIFFERENCE_ELIGIBLE): ('Citation percentile difference', 'Eligible'),
+                   (SUMMARY_POPULARITY, 'cit', REFERENCE_DIFFERENCE_ELIGIBLE_ELITE): ('Citation percentile difference', 'Elite')}
+SUMMARY_SI_DECIMALS = {SUMMARY_POPULARITY: 1}                                    # decimals per measure in the SI tables (default 2)
+LLMS_LATEX = {'llama3-8b': r'\llamasmall', 'llama-3.1-8b': r'\llamasmallnew', 'gemma2-9b': r'\gemma', 'mixtral-8x7b': r'\mixtral',
+              'llama3-70b': r'\llamalarge', 'llama-3.1-70b': r'\llamalargenew', REFERENCE_MEAN_LABEL: 'Mean'}   # paper macros
 
 # Correction of name-based inference errors (Appendix A.5), with the matrices of APS/notebooks/aps_demographics_evaluation.ipynb
 ANNOTATION_CORRECTION_MATRIX_FN = 'correction_matrix_{attribute}{suffix}.csv'                # P(perceived | inferred)

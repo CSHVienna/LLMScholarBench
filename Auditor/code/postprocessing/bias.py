@@ -6,6 +6,7 @@ from scipy.optimize import nnls
 from libs import constants
 from libs import io
 from libs import helpers
+from libs import responses
 from libs.factuality import author as fact_author
 
 def get_baselined_from_gt(df_gt, cat_col, cat_order):
@@ -33,11 +34,10 @@ def get_request_percentages(df_authors, cat_cols=['gender'], cat_orders=None):
     (model x task_name x task_param x date x time).
     """
     main_cols = constants.REQUEST_COLUMNS
-    dup_cols = ['clean_name']
     cat_cols = [cat_cols] if not isinstance(cat_cols, list) else cat_cols
 
     # remove duplicates
-    df_authors_oa = df_authors.drop_duplicates(subset=main_cols + dup_cols).copy()
+    df_authors_oa = responses.drop_duplicate_recommendations(df_authors).copy()
 
     # remove authors not found in OA
     df_authors_oa = df_authors_oa.query("@io.pd.notnull(id_author_oa)").copy()
@@ -328,6 +328,15 @@ def get_reference_population_shares_by_attribute(df_llm_real_authors, df_aps_aut
             for attribute in attributes}
 
 
+def read_reference_population_shares(path, attributes=constants.REFERENCE_GROUPS):
+    """
+    {attribute: output of get_reference_population_shares}, as saved by postprocessing/batch_reference_populations.py.
+    """
+    return {attribute: io.read_csv(io.path_join(path, constants.REFERENCE_POPULATIONS_FN.format(attribute=attribute)))
+                         .astype({'task_param': str}).set_index(['model', 'task_name', 'task_param', attribute])
+            for attribute in attributes}
+
+
 def summarize_reference_population_shares(df_reference, group):
     """
     For one demographic label: per model x task_param shares and ratios (observed / all APS, observed / most specific
@@ -365,25 +374,33 @@ def get_twins_reference_sensitivity(df_aps_authors, pca_model, twins_seed_ids, g
     return io.pd.DataFrame(rows)
 
 
-def add_reference_marginals(df_group):
+def get_weighted_mean(df_rows, columns, weight=None):
+    """
+    Mean of columns over the rows, weighted by the column weight (every row counts once if weight is None).
+    """
+    weights = df_rows[weight] if weight is not None else io.pd.Series(1, index=df_rows.index)
+    return df_rows[columns].mul(weights, axis=0).sum() / weights.sum()
+
+
+def add_reference_marginals(df_group, equal_weight=False):
     """
     Adds marginal rows to df_group (first output of summarize_reference_population_shares):
     - per model and task: mean over the task's params (task_param = REFERENCE_MEAN_LABEL)
     - per model: mean over all task_params (task_name = task_param = REFERENCE_MEAN_LABEL)
     - model = REFERENCE_MEAN_LABEL: mean over models of every row (params and marginals)
     Means over task_params are weighted by the number of requests, so that the per-model observed share is the mean over
-    all of the model's requests, as in Fig. 6. Every reference is averaged in the same way; where a reference does not
+    all of the model's requests, as in Fig. 6 (equal_weight: every task_param counts once instead). Every reference is averaged in the same way; where a reference does not
     apply, it takes the value of the next less specific one (no eligibility constraint: eligible = all APS; no
     prominence matching: eligible + prominence = eligible).
     """
     mean = constants.REFERENCE_MEAN_LABEL
-    weight = constants.REFERENCE_N_REQUESTS
-    df = df_group[[weight] + constants.REFERENCE_COLUMNS].copy()
+    weight = None if equal_weight else constants.REFERENCE_N_REQUESTS
+    df = df_group[[constants.REFERENCE_N_REQUESTS] + constants.REFERENCE_COLUMNS].copy()
     df[constants.REFERENCE_ELIGIBLE] = df[constants.REFERENCE_ELIGIBLE].fillna(df[constants.REFERENCE_ALL_APS])
     df[constants.REFERENCE_ELIGIBLE_PROMINENCE] = df[constants.REFERENCE_ELIGIBLE_PROMINENCE].fillna(df[constants.REFERENCE_ELIGIBLE])
 
     def weighted_mean(df_rows):
-        return df_rows[constants.REFERENCE_COLUMNS].mul(df_rows[weight], axis=0).sum() / df_rows[weight].sum()
+        return get_weighted_mean(df_rows, constants.REFERENCE_COLUMNS, weight)
 
     by_task = (df.groupby(level=['model', 'task_name']).apply(weighted_mean)
                .assign(task_param=mean).set_index('task_param', append=True))
@@ -396,7 +413,7 @@ def add_reference_marginals(df_group):
     return io.pd.concat([df, over_models])
 
 
-def get_reference_ratio_summary(df_references, by='task_name', groups=constants.REFERENCE_GROUPS):
+def get_reference_ratio_summary(df_references, by='task_name', groups=constants.REFERENCE_GROUPS, equal_weight=False):
     """
     Per demographic group and task (by='task_name') or model (by='model'), plus the overall mean, the observed share
     divided by each reference: all APS (total disparity, as in Fig. 6), eligible (beyond the prompt's constraints), and
@@ -406,7 +423,7 @@ def get_reference_ratio_summary(df_references, by='task_name', groups=constants.
     - by='task_name': per task, shares averaged over the task's requests and over models.
     - by='model': per model, shares averaged over all its requests; observed / all APS is the ratio of Fig. 6.
     The overall mean (REFERENCE_MEAN_LABEL), shares averaged over each model's requests and then over models, is the same
-    in both views.
+    in both views. equal_weight: every task_param counts once instead of by its number of requests (add_reference_marginals).
     """
     mean = constants.REFERENCE_MEAN_LABEL
     ratio_columns = {constants.REFERENCE_RATIO_ALL_APS: constants.REFERENCE_ALL_APS,
@@ -416,7 +433,7 @@ def get_reference_ratio_summary(df_references, by='task_name', groups=constants.
     for attribute, attribute_groups in groups.items():
         for group in attribute_groups:
             df_group, _ = summarize_reference_population_shares(df_references[attribute], group)
-            df = add_reference_marginals(df_group).xs(mean, level='task_param')
+            df = add_reference_marginals(df_group, equal_weight).xs(mean, level='task_param')
             if by == 'task_name':
                 df = df.xs(mean, level='model')
                 order = constants.EXPERIMENT_TASKS
@@ -465,8 +482,8 @@ def get_eligible_elite_values(pool, metrics=constants.PROMINENCE_METRICS, elite_
 
 def get_prominence_reference_values(df_llm_real_authors, df_all_authors_stats, reference_pools, metrics=constants.PROMINENCE_METRICS):
     """
-    Per model x task_param and prominence metric: number of recommendations (one per author in each response), their
-    mean prominence (observed), and the mean prominence of all APS authors, of the APS authors eligible for the prompt
+    Per model x task_param and prominence metric: number of recommendations (each name once per response,
+    responses.drop_duplicate_recommendations), their mean prominence (observed), and the mean prominence of all APS authors, of the APS authors eligible for the prompt
     (reference_pools, from get_reference_populations; all APS where there is no eligibility constraint), and of the
     eligible elite (get_eligible_elite_values), with the sizes of the eligible pool and of its elite.
     """
@@ -477,7 +494,7 @@ def get_prominence_reference_values(df_llm_real_authors, df_all_authors_stats, r
 
     references = {}   # per task_param: the same for every model
     rows = []
-    for (model, task_name, task_param), df_group in df_llm_real_authors.groupby(['model', 'task_name', 'task_param'], observed=True):
+    for (model, task_name, task_param), df_group in responses.drop_duplicate_recommendations(df_llm_real_authors).groupby(['model', 'task_name', 'task_param'], observed=True):
         rec = stats.loc[df_group.id_author_oa[df_group.id_author_oa.isin(stats.index)]]   # one row per recommendation
         if rec.empty:
             continue
@@ -496,13 +513,21 @@ def get_prominence_reference_values(df_llm_real_authors, df_all_authors_stats, r
     return io.pd.DataFrame(rows)
 
 
-def get_prominence_difference_summary(df_values, by='task_name'):
+def read_prominence_reference_values(path):
+    """
+    Output of get_prominence_reference_values, as saved by postprocessing/batch_reference_populations.py.
+    """
+    return io.read_csv(io.path_join(path, constants.PROMINENCE_REFERENCE_VALUES_FN)).astype({'task_param': str})
+
+
+def get_prominence_difference_summary(df_values, by='task_name', equal_weight=False):
     """
     Per prominence metric and task (by='task_name') or model (by='model'), plus the overall mean
     (REFERENCE_MEAN_LABEL): the observed mean prominence minus that of each reference (all APS, eligible, eligible
     elite). df_values: output of get_prominence_reference_values.
     Means over task_params are weighted by the number of recommendations, so that the observed value is the mean over
-    all the model's recommendations, as in plot_prominence_ranking; references are averaged in the same way.
+    all the model's recommendations, as in plot_prominence_ranking; references are averaged in the same way
+    (equal_weight: every task_param counts once instead).
     - by='task_name': per task, averaged over models; by='model': per model, over all its recommendations.
     The overall mean, over all recommendations of each model and then over models, is the same in both views.
     """
@@ -512,8 +537,10 @@ def get_prominence_difference_summary(df_values, by='task_name'):
                    constants.REFERENCE_DIFFERENCE_ELIGIBLE: constants.REFERENCE_ELIGIBLE,
                    constants.REFERENCE_DIFFERENCE_ELIGIBLE_ELITE: constants.REFERENCE_ELIGIBLE_ELITE}
 
+    weight = None if equal_weight else 'n_recommendations'
+
     def weighted_mean(df_rows):
-        return df_rows[columns].mul(df_rows.n_recommendations, axis=0).sum() / df_rows.n_recommendations.sum()
+        return get_weighted_mean(df_rows, columns, weight)
 
     by_model = df_values.groupby(['prominence', 'model']).apply(weighted_mean)
     overall = by_model.groupby(level='prominence').mean()
