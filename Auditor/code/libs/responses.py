@@ -23,6 +23,22 @@ def read_responses(valid_responses_dir: str, model: str, task: str) -> pd.DataFr
     return df
 
 
+def read_factuality(factuality_dir, task, models=constants.LLMS):
+    """
+    The factuality files of all models for one task, one row per name and request, as saved by
+    preprocessing/batch_factuality.py ({model}_{task}.csv in factuality_dir).
+    """
+    return io.pd.concat([io.read_csv(io.path_join(factuality_dir, constants.FACTUALITY_FN.format(model=model, task=task)), index_col=0)
+                         for model in models], ignore_index=True)
+
+
+def read_recommendations(factuality_dir, models=constants.LLMS):
+    """
+    The recommended names of all models and tasks ({model}_author.csv in factuality_dir).
+    """
+    return read_factuality(factuality_dir, constants.FACTUALITY_AUTHOR, models)
+
+
 def drop_duplicate_recommendations(df_authors):
     """
     The recommendations with every name counted once per request (RECOMMENDATION_COLUMNS): the factuality files

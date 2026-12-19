@@ -178,10 +178,23 @@ EXPERIMENT_AUDIT_FACTUALITY_AUTHOR_NAME_REPLACEMENTS = {'Nobel Prize Winner ':''
                                                         }
 
 FACTUALITY_AUTHOR = 'author'
-FACTUALITY_AUTHOR_THRESHOLD = 5
+FACTUALITY_AUTHOR_THRESHOLD = 5                                                 # name matching: least number of agreeing comparisons
+FACTUALITY_AUTHOR_NAME_BLOCK = 'last_name'                                      # name matching: candidates share the last name
+FACTUALITY_AUTHOR_NAME_PAIRS = [("display_name", "display_name","jarowinkler",0.85,"display_name"),    # name matching: (recommended, author, method, threshold, label)
+                                ("display_name", "longest_name","jarowinkler",0.85,"d_longest_name"),
+                                ("first_name", "first_name","jarowinkler",0.7,"first_name"),
+                                ("last_name", "last_name","jarowinkler",0.7,"last_name"),
+                                ("second_name", "second_name","jarowinkler",0.7,"second_name"),
+                                ("first_initial", "first_initial","jarowinkler",0.7,"first_initial"),
+                                ("display_name", "last_name","jarowinkler",0.7,"d_last_name"),
+                                ("display_name", "first_name","jarowinkler",0.7,"d_first_name"),
+                                ("display_name", "alternative_names","jarowinkler",0.7,"d_alternative_names")]
 FACTUALITY_AUTHOR_FIELD_DOI = 1
 FACTUALITY_AUTHOR_YEAR_NOW = 2025
 FACTUALITY_SENIORITY_EARLY_CAREER = 'early_career'
+FACTUALITY_SENIORITY_EARLY_MAX = 10                                             # early career: up to 10 years (Milojevic 2018)
+FACTUALITY_SENIORITY_SENIOR_MIN = 20                                            # senior: from 20 years
+FACTUALITY_SENIORITY_THRESHOLDS = [(10, 20), (15, 20), (10, 25), (15, 25)]       # (early_max, senior_min) of the sensitivity check (postprocessing/batch_factuality_sensitivity.py)
 FACTUALITY_SENIORITY_MID_CAREER = 'mid_career'
 FACTUALITY_FIELD_PER = 'PER'
 FACTUALITY_FIELD_PER_SF = 'Education'
@@ -309,7 +322,9 @@ REFERENCE_ELIGIBLE_ELITE = 'eligible elite'                               # popu
 REFERENCE_ELITE_TOP_SHARE = 0.05                                           # elite: top share of the eligible pool in the ranking metric
 REFERENCE_OBSERVED = 'observed'
 REFERENCE_COLUMNS = [REFERENCE_OBSERVED, REFERENCE_ALL_APS, REFERENCE_ELIGIBLE, REFERENCE_ELIGIBLE_PROMINENCE]
-REQUEST_COLUMNS = ['model', 'task_name', 'task_param', 'date', 'time']             # one LLM request
+FACTUALITY_FN = '{model}_{task}.csv'                                                # factuality per model and task (preprocessing/batch_factuality.py); task 'author' = all recommended names
+PROMPT_COLUMNS = ['model', 'task_name', 'task_param']                              # one prompt of one model
+REQUEST_COLUMNS = PROMPT_COLUMNS + ['date', 'time']                                # one LLM request
 RECOMMENDATION_COLUMNS = REQUEST_COLUMNS + ['clean_name']                          # one recommended name: a name repeated within a request counts once
 REFERENCE_N_REQUESTS = 'n_requests'                                        # weight of a model x task_param in the means (as in Fig. 6, each request counts once)
 REFERENCE_RATIO_ALL_APS = f'{REFERENCE_OBSERVED} / {REFERENCE_ALL_APS}'
@@ -354,31 +369,29 @@ REFERENCE_SHARE_XMAX_RANGE = (50, 100)                                       # a
 # Bootstrap uncertainty intervals (postprocessing/bootstrap.py): LLM requests resampled within model x task_param and the
 # statistic recomputed, paired with resamples of the annotated authors (correction of inference errors, Appendix A.5).
 # Not for Figs. 6-7: outputs are nearly deterministic across repeated requests, so request resampling gives ~0 width
-# (prompt-level intervals of the per-model summaries: see below)
+# (day-resampled intervals of the per-model summaries: see below)
 BOOTSTRAP_N = 1000
 BOOTSTRAP_SEED = 42
 BOOTSTRAP_CI_LEVEL = 0.95
 BOOTSTRAP_N_JOBS = 16                                                        # parallel workers (each needs ~1.2 GB)
 BOOTSTRAP_CORRECTION_CI_FN = 'app_bias_correction_ratios_ci.csv'           # Appendix A.5 (postprocessing/batch_bootstrap.py)
 BOOTSTRAP_REPLICATE = 'replicate'                                            # outer index level of stacked replicates
-BOOTSTRAP_DRAW_SEPARATOR = '#'                                               # request drawn k times: time + '#' + draw, so that each draw counts as a request
+BOOTSTRAP_DRAW_SEPARATOR = '#'                                               # request (day) drawn k times: time (date) + '#' + draw, so that each draw counts once
 BOOTSTRAP_CI_STYLE = {'elinewidth': 0.7, 'capsize': 1.5, 'capthick': 0.7}    # error bars of the CIs in the plots
 
-# Prompt-level uncertainty and weighting of the per-model summaries (postprocessing/model_summary.py). Repeated requests of
-# the same prompt are not independent, so the prompts (task_params) are resampled within each task, with the same draw for
-# every model (paired contrasts); task_params are weighted by their number of valid requests (or recommendations), as in
-# Figs. 6-7, or equally (weighting check)
+# Weighting and run-to-run uncertainty of the per-model summaries (postprocessing/model_summary.py). The prompts are fixed
+# conditions of the design; the days of the experiment are resampled, with all their requests and the same days for every
+# prompt and model (time dependence); task_params are weighted by their number of valid requests (or recommendations), as
+# in Figs. 6-7, or equally (weighting check)
 REFERENCE_POPULATIONS_FN = 'app_bias_reference_populations_{attribute}.csv'      # per model x task_param (postprocessing/batch_reference_populations.py)
 PROMINENCE_REFERENCE_VALUES_FN = 'popularity_reference_values.csv'               # per model x task_param (postprocessing/batch_reference_populations.py)
 REFERENCE_TWINS_SENSITIVITY_FN = 'app_bias_twins_reference_sensitivity.csv'      # twins reference vs K (postprocessing/batch_reference_populations.py)
-BOOTSTRAP_PROMPT_CI_FN = 'app_model_summary_prompt_ci.csv'                      # postprocessing/batch_bootstrap.py --analysis prompts
+BOOTSTRAP_DATES_CI_FN = 'app_model_summary_dates_ci.csv'                        # postprocessing/batch_bootstrap.py --analysis dates
 PROMPT_TABLE_FACTUALITY = 'factuality'
 PROMPT_TABLE_PROMINENCE = 'prominence'
 SUMMARY_FACTUALITY = 'author factuality'                                         # measure: mean share of real authors per request
 SUMMARY_POPULARITY = 'popularity'
 SUMMARY_NO_LEVEL = '-'                                                           # group / reference of measures without one
-SUMMARY_VALUE = 'value'
-SUMMARY_DIFFERENCE_FROM_MEAN = 'difference from mean'                            # model minus the mean over models
 WEIGHTING_REQUESTS = 'requests'                                                  # task_params weighted by valid requests (Figs. 6-7)
 WEIGHTING_EQUAL = 'equal'                                                        # every task_param counts once
 SUMMARY_SI_ROWS = {(SUMMARY_FACTUALITY, SUMMARY_NO_LEVEL, SUMMARY_NO_LEVEL): ('Factuality', 'Authors'),   # key measures of the SI tables: (measure, group, reference) -> (column group, column)
@@ -428,3 +441,37 @@ SIMILARITIES_DIR = 'similarities'
 import numpy as np
 NONE = ['', None, 'None', 'nan', 'NaN', np.nan, 'null', 'Null', 'NULL', 'N/A', 'n/a', 'N/a', 'n/A']
 INF = [np.inf, -np.inf]
+# Sensitivity of factuality to the end of the APS data and to the seniority thresholds (postprocessing/batch_factuality_sensitivity.py)
+APS_DATA_LAST_YEAR = 2020                                                  # the APS data (final_dataset.tar.gz) ends on 2020-12-31
+OPENALEX_APS_DOI_PREFIX = '10.1103/'                                       # DOI prefix of all APS journals
+OPENALEX_UNMATCHED_NO_APS = 'no APS author'                                # no match among the APS authors of the dump (same name matching as in the factuality checks)
+OPENALEX_UNMATCHED_APS_BEFORE = 'APS before 2021'                          # best match has APS papers in our data period (an APS author our matching missed)
+OPENALEX_UNMATCHED_APS_AFTER = 'APS after 2020'                            # best match has APS papers only after the APS data ends
+OPENALEX_UNMATCHED_CATEGORIES = [OPENALEX_UNMATCHED_APS_AFTER, OPENALEX_UNMATCHED_APS_BEFORE, OPENALEX_UNMATCHED_NO_APS]
+OPENALEX_ALL_TASKS = 'all'
+SENSITIVITY_UNMATCHED_NAMES_FN = 'factuality_sensitivity_unmatched_names.csv'      # one row per unique unmatched name
+SENSITIVITY_UNMATCHED_SHARES_FN = 'factuality_sensitivity_unmatched_shares.csv'    # shares of the categories among all and among unmatched recommendations, by task and task_param
+SENSITIVITY_SENIORITY_DATA_FN = 'factuality_sensitivity_seniority_data.csv'        # seniority factuality with APS careers in our data vs. up to 2025 in the dump
+SENSITIVITY_SENIORITY_THRESHOLDS_FN = 'factuality_sensitivity_seniority_thresholds.csv'  # seniority factuality per (early_max, senior_min)
+SENSITIVITY_DATA_APS = 'APS data'
+SENSITIVITY_DATA_OPENALEX = 'APS data + OpenAlex'
+
+# Twins: similarity of the recommendations to the reference vs. random and nearest-neighbour APS authors (postprocessing/batch_twins_similarity.py)
+TWINS_SIMILARITY_FN = 'twins_reference_similarity.csv'                    # one row per model and twins seed (task_param)
+TWINS_SIMILARITY_N_DRAWS = 1000                                           # random sets per null distribution
+TWINS_SIMILARITY_COSINE = 'cosine'                                        # cosine similarity in the PCA space (-1 to 1)
+TWINS_SIMILARITY_PERCENTILE = 'percentile'                                # percentile rank of the cosine among all APS authors (0-100)
+TWINS_SIMILARITY_METRICS = [TWINS_SIMILARITY_PERCENTILE, TWINS_SIMILARITY_COSINE]
+TWINS_SIMILARITY_LABELS = {TWINS_SIMILARITY_PERCENTILE: 'Similarity to the reference (percentile among APS authors)',
+                           TWINS_SIMILARITY_COSINE: 'Similarity to the reference (cosine in the PCA space)'}
+TWINS_SIMILARITY_XLIM = {TWINS_SIMILARITY_PERCENTILE: (0, 100), TWINS_SIMILARITY_COSINE: (-1, 1)}
+TWINS_SIMILARITY_NULL_COLORS = {REFERENCE_ALL_APS: '0.85', REFERENCE_ELIGIBLE: '0.45'}   # range of random sets from all APS / the nearest neighbours
+TWINS_SIMILARITY_NULL_LABELS = {REFERENCE_ALL_APS: 'Random APS authors', REFERENCE_ELIGIBLE: f'Random among the {REFERENCE_TWINS_K} nearest neighbors'}
+TWINS_SIMILARITY_MIN_REQUESTS = 10                                         # fewer usable requests: hollow marker in the plot
+TWINS_SIMILARITY_PLOT_FN = 'app_twins_reference_similarity_{metric}.pdf'
+
+# Validity per task parameter (postprocessing/validity.py, notebooks/1_basic_stats.ipynb)
+VALIDITY_TABLE_FN = 'validity_per_task_param.tex'                         # SI table, in results/latex
+
+# LaTeX tables
+TABLE_NO_VALUE = '-'                                                      # empty cell, or a dispersion undefined for a single value

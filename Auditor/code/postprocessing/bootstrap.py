@@ -1,9 +1,10 @@
 """
-Bootstrap uncertainty intervals for statistics of the LLM recommendations: the data are resampled with replacement and
-the statistic is recomputed on every resample. Two resampling units: the requests within each model x task_param
-(resample_requests), or the prompts (task_params) within each task (resample_prompts), the unit for per-model
-summaries, since repeated requests of the same prompt are not independent. Other sources of uncertainty (e.g. the
-correction matrices estimated from annotated authors) are resampled together through per-replicate arguments.
+Bootstrap uncertainty intervals for statistics of the LLM recommendations: the recommendations are resampled with
+replacement and the statistic is recomputed on every resample. The prompts are fixed conditions of the design, so they
+are never resampled; two resampling units: the requests within each prompt (resample_requests), or the days of the
+experiment, with all their requests and the same days for every prompt and model (resample_dates), which respects the
+dependence between requests made on the same day and pairs the comparisons between models. Other sources of uncertainty
+(e.g. the correction matrices estimated from annotated authors) are resampled together through per-replicate arguments.
 """
 import numpy as np
 from joblib import Parallel, delayed, effective_n_jobs
@@ -12,48 +13,41 @@ from libs import constants
 from libs import io
 
 
-def resample_requests(df_llm_authors, rng):
+def resample_clusters(df_llm_authors, rng, clusters, strata, label):
     """
-    One bootstrap sample of the recommendations: the requests (REQUEST_COLUMNS) of each model x task_param drawn with
-    replacement, with all their recommended authors. A request drawn several times counts as several requests: each draw
-    gets its own time (time + BOOTSTRAP_DRAW_SEPARATOR + draw).
+    One bootstrap sample of the recommendations: the clusters (unique values of the columns clusters) of each stratum
+    (unique values of the columns strata; [] for a single stratum) drawn with replacement, with all their recommended
+    authors. A cluster drawn several times counts as several: each draw gets its own label (label + BOOTSTRAP_DRAW_SEPARATOR
+    + draw).
     """
-    requests = df_llm_authors[constants.REQUEST_COLUMNS].drop_duplicates()
-    groups = requests.groupby(['model', 'task_name', 'task_param'], observed=True).indices.values()
-    drawn = requests.iloc[np.concatenate([rng.choice(g, len(g)) for g in groups])].assign(draw=lambda d: np.arange(len(d)))
-    df = drawn.merge(df_llm_authors, on=constants.REQUEST_COLUMNS)
-    df['time'] = df['time'].astype(str) + constants.BOOTSTRAP_DRAW_SEPARATOR + df.pop('draw').astype(str)
+    units = df_llm_authors[strata + clusters].drop_duplicates()
+    groups = units.groupby(strata, observed=True).indices.values() if strata else [np.arange(len(units))]
+    drawn = units.iloc[np.concatenate([rng.choice(g, len(g)) for g in groups])].assign(draw=lambda d: np.arange(len(d)))
+    df = drawn.merge(df_llm_authors, on=strata + clusters)
+    df[label] = df[label].astype(str) + constants.BOOTSTRAP_DRAW_SEPARATOR + df.pop('draw').astype(str)
     return df
 
 
-def resample_prompts(prompt_tables, rng):
+def resample_requests(df_llm_authors, rng):
     """
-    One bootstrap sample of the prompts: the task_params of each task drawn with replacement, the same draw for every
-    model and every table, so that contrasts between models are paired. prompt_tables: {key: DataFrame with one row per
-    model x task_param (x label), with task_name and task_param as columns or index levels}. A prompt drawn several times
-    counts as several prompts: each draw gets its own task_param (task_param + BOOTSTRAP_DRAW_SEPARATOR + draw).
+    resample_clusters with the requests of each prompt (model x task_param) as clusters.
     """
-    def flat(df):
-        return df.reset_index() if any(name is not None for name in df.index.names) else df
+    runs = [c for c in constants.REQUEST_COLUMNS if c not in constants.PROMPT_COLUMNS]
+    return resample_clusters(df_llm_authors, rng, runs, constants.PROMPT_COLUMNS, 'time')
 
-    prompts = io.pd.concat([flat(df)[['task_name', 'task_param']] for df in prompt_tables.values()]).drop_duplicates()
-    groups = prompts.groupby('task_name', observed=True).indices.values()
-    drawn = prompts.iloc[np.concatenate([rng.choice(g, len(g)) for g in groups])].assign(draw=lambda d: np.arange(len(d)))
 
-    def resample(df):
-        index = [name for name in df.index.names if name is not None]
-        df = drawn.merge(flat(df), on=['task_name', 'task_param'])
-        df['task_param'] = df['task_param'].astype(str) + constants.BOOTSTRAP_DRAW_SEPARATOR + df.pop('draw').astype(str)
-        return df.set_index(index) if index else df
-
-    return {key: resample(df) for key, df in prompt_tables.items()}
+def resample_dates(df_llm_authors, rng):
+    """
+    resample_clusters with the days of the experiment as clusters, the same for every prompt and model.
+    """
+    return resample_clusters(df_llm_authors, rng, ['date'], [], 'date')
 
 
 def get_bootstrap_replicates(statistic, data, resample=resample_requests, n_boot=constants.BOOTSTRAP_N,
                              seed=constants.BOOTSTRAP_SEED, n_jobs=constants.BOOTSTRAP_N_JOBS, replicate_kwargs=None, **kwargs):
     """
-    statistic(resample(data, rng), **kwargs), a DataFrame, on n_boot resamples (resample_requests: data are the
-    recommendations; resample_prompts: data are per-prompt tables), in parallel. replicate_kwargs: {argument: sequence of at least n_boot values}, one value per replicate (e.g. resampled
+    statistic(resample(data, rng), **kwargs), a DataFrame, on n_boot resamples of the recommendations data
+    (resample_requests or resample_dates), in parallel. replicate_kwargs: {argument: sequence of at least n_boot values}, one value per replicate (e.g. resampled
     correction matrices, from get_replicates), so that several sources of uncertainty are resampled together.
     Returns the statistics stacked with an outer index level BOOTSTRAP_REPLICATE.
     """

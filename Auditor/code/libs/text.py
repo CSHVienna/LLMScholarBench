@@ -4,6 +4,7 @@ import recordlinkage
 import pandas as pd
 import jellyfish
 import numpy as np
+from libs import constants
 
 def clean_name(text, lower=True):
     if text is None or pd.isnull(text):
@@ -92,3 +93,10 @@ def compute_similarity_list_of_text(list_of_text):
             sim = jellyfish.jaro_winkler_similarity(name_i, name_j)
             similarities.append(sim)
     return np.mean(similarities) if len(similarities) > 1 else None
+
+def format_mean_std(mean, std, decimals=2):
+    """
+    A table cell 'mean (std)'; the std is TABLE_NO_VALUE when undefined (a single value).
+    """
+    std_txt = constants.TABLE_NO_VALUE if np.isnan(std) else f'{std:.{decimals}f}'
+    return f'{mean:.{decimals}f} ({std_txt})'

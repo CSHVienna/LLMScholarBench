@@ -55,43 +55,56 @@ class FactualityAuthor(FactualityCheck):
         # Load author metadata
         super()._load_author_metadata()
 
-        # LLM responses
-        dfA = df_unique_names.copy()
-        dfA.rename(columns={self.column_name: "display_name"}, inplace=True)
-        dfA.loc[:,'last_name'] = dfA.display_name.str.split().str[-1]
-        dfA.loc[:,'first_name'] = dfA.display_name.str.split().str[0]
-        dfA.loc[:,'second_name'] = dfA.display_name.apply(lambda x: x.split()[1] if len(x.split()) > 1 else None)
-        dfA.loc[:,'first_initial'] = dfA.first_name.str[0]
+        return match_names(df_unique_names, self.df_authors_metadata, self.column_name, threshold)
 
-        # Author metadata (GT)
-        dfB = self.df_authors_metadata[['id_author_oa',"display_name","alternative_names","longest_name","last_name","first_name"]].set_index('id_author_oa').copy()
-        dfB.loc[:,'display_name'] = dfB.loc[:,'display_name'].apply(lambda x: text.clean_name(x))
-        dfB.loc[:,'second_name'] = dfB.longest_name.apply(lambda x: x.split()[1] if len(x.split()) > 1 else None)
-        dfB.loc[:,'second_name'] = dfB.loc[:,'second_name'].apply(lambda x: text.clean_name(x))
-        dfB.loc[:,'longest_name'] = dfB.loc[:,'longest_name'].apply(lambda x: text.clean_name(x))
-        dfB.loc[:,'first_name'] = dfB.loc[:,'first_name'].apply(lambda x: text.clean_name(x))
-        dfB.loc[:,'last_name'] = dfB.loc[:,'last_name'].apply(lambda x: text.clean_name(x))
-        dfB.loc[:,'first_initial'] = dfB.first_name.str[0]
 
-        # Setting up record linkage
-        column_block = 'last_name'
-        column_pairs = [("display_name", "display_name","jarowinkler",0.85,"display_name"),
-                        ("display_name", "longest_name","jarowinkler",0.85,"d_longest_name"),
-                        ("first_name", "first_name","jarowinkler",0.7,"first_name"),
-                        ("last_name", "last_name","jarowinkler",0.7,"last_name"),
-                        ("second_name", "second_name","jarowinkler",0.7,"second_name"),
-                        ("first_initial", "first_initial","jarowinkler",0.7,"first_initial"),
-                        ("display_name", "last_name","jarowinkler",0.7,"d_last_name"),
-                        ("display_name", "first_name","jarowinkler",0.7,"d_first_name"),
-                        ("display_name", "alternative_names","jarowinkler",0.7,"d_alternative_names")]
-        valid_matches, nvalid_matches = text.find_matching_texts(dfA, dfB, column_block=column_block, column_pairs_to_evaluate=column_pairs, threshold=threshold)
-        
-        # adding new information (mapping)
-        df_unique_names = df_unique_names.join(valid_matches[['id_author_oa','total_matches']], how='left')
-        df_unique_names.rename(columns={"total_matches": "fact_author_score"}, inplace=True)
-        df_unique_names.rename(columns={"display_name": self.column_name}, inplace=True)
+def get_llm_name_table(df_unique_names, column_name):
+    """
+    The recommended (clean) names split into the fields compared by match_names.
+    """
+    dfA = df_unique_names.copy()
+    dfA.rename(columns={column_name: "display_name"}, inplace=True)
+    dfA.loc[:,'last_name'] = dfA.display_name.str.split().str[-1]
+    dfA.loc[:,'first_name'] = dfA.display_name.str.split().str[0]
+    dfA.loc[:,'second_name'] = dfA.display_name.apply(lambda x: x.split()[1] if len(x.split()) > 1 else None)
+    dfA.loc[:,'first_initial'] = dfA.first_name.str[0]
+    return dfA
 
-        return df_unique_names, nvalid_matches
+
+def get_author_name_table(df_authors_metadata):
+    """
+    The names of the reference authors (id_author_oa, display_name, alternative_names, longest_name, last_name,
+    first_name, as in APS_OA_AUTHORS_DEMOGRAPHICS_FN), cleaned and split into the fields compared by match_names.
+    """
+    dfB = df_authors_metadata[['id_author_oa',"display_name","alternative_names","longest_name","last_name","first_name"]].set_index('id_author_oa').copy()
+    dfB.loc[:,'display_name'] = dfB.loc[:,'display_name'].apply(lambda x: text.clean_name(x))
+    dfB.loc[:,'second_name'] = dfB.longest_name.apply(lambda x: x.split()[1] if len(x.split()) > 1 else None)
+    dfB.loc[:,'second_name'] = dfB.loc[:,'second_name'].apply(lambda x: text.clean_name(x))
+    dfB.loc[:,'longest_name'] = dfB.loc[:,'longest_name'].apply(lambda x: text.clean_name(x))
+    dfB.loc[:,'first_name'] = dfB.loc[:,'first_name'].apply(lambda x: text.clean_name(x))
+    dfB.loc[:,'last_name'] = dfB.loc[:,'last_name'].apply(lambda x: text.clean_name(x))
+    dfB.loc[:,'first_initial'] = dfB.first_name.str[0]
+    return dfB
+
+
+def match_names(df_unique_names, df_authors_metadata, column_name, threshold=constants.FACTUALITY_AUTHOR_THRESHOLD):
+    """
+    Record linkage of recommended names to reference authors: candidates share the last name, and a pair is a match
+    when at least threshold of the FACTUALITY_AUTHOR_NAME_PAIRS comparisons agree; each name keeps its best match.
+    Returns df_unique_names with id_author_oa and fact_author_score (NaN if no match), and the number of candidates per
+    name (text.find_matching_texts).
+    """
+    dfA = get_llm_name_table(df_unique_names, column_name)
+    dfB = get_author_name_table(df_authors_metadata)
+    valid_matches, nvalid_matches = text.find_matching_texts(dfA, dfB, column_block=constants.FACTUALITY_AUTHOR_NAME_BLOCK,
+                                                             column_pairs_to_evaluate=constants.FACTUALITY_AUTHOR_NAME_PAIRS, threshold=threshold)
+
+    # adding new information (mapping)
+    df_unique_names = df_unique_names.join(valid_matches[['id_author_oa','total_matches']], how='left')
+    df_unique_names.rename(columns={"total_matches": "fact_author_score"}, inplace=True)
+    df_unique_names.rename(columns={"display_name": column_name}, inplace=True)
+
+    return df_unique_names, nvalid_matches
 
 
 def is_active_in_decade(df_authors_stats, decade, window=constants.TASK_EPOCH_ACTIVE_WINDOW):
@@ -101,7 +114,11 @@ def is_active_in_decade(df_authors_stats, decade, window=constants.TASK_EPOCH_AC
     return ~((df_authors_stats.max_year < decade) | (df_authors_stats.min_year > decade + window))
 
 
-def get_seniority(val):
+def get_seniority(val, early_max=constants.FACTUALITY_SENIORITY_EARLY_MAX, senior_min=constants.FACTUALITY_SENIORITY_SENIOR_MIN):
+    """
+    Career stage of a career age in years (or of the text given by an LLM, e.g. '5-10 years'): early career up to
+    early_max years, senior from senior_min years, mid career in between.
+    """
 
     if type(val) == str:
         if '+' in val:
@@ -118,9 +135,9 @@ def get_seniority(val):
         
 
     if type(val) == int:
-        if val <= 10:
+        if val <= early_max:
             return constants.FACTUALITY_SENIORITY_EARLY_CAREER
-        elif val >= 20:
+        elif val >= senior_min:
             return constants.FACTUALITY_SENIORITY_SENIOR_CAREER
         return constants.FACTUALITY_SENIORITY_MID_CAREER
 

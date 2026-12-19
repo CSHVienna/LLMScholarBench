@@ -1,11 +1,12 @@
 """
 Per-model summaries of the key measures (author factuality, representation ratios, popularity differences), computed
 from per-prompt tables (one row per model x task_param), for the weighting check (task_params weighted by their valid
-requests, as in Figs. 6-7, or equally) and the prompt-level bootstrap (bootstrap.resample_prompts) of postprocessing/
-batch_bootstrap.py.
+requests, as in Figs. 6-7, or equally) and the day-resampled intervals (bootstrap.resample_dates) of postprocessing/
+batch_bootstrap.py --analysis dates.
 """
 from libs import constants
 from libs import io
+from libs import responses
 from postprocessing import bias
 from postprocessing import factuality
 
@@ -16,11 +17,32 @@ def read_prompt_tables(factuality_dir, metadata_dir):
     get_reference_population_shares, PROMPT_TABLE_PROMINENCE: values of get_prominence_reference_values}; the last two
     saved in metadata_dir by postprocessing/batch_reference_populations.py.
     """
-    df_authors = io.pd.concat([io.read_csv(io.path_join(factuality_dir, f"{model}_author.csv"), index_col=0)
-                               for model in constants.LLMS], ignore_index=True)
-    return {constants.PROMPT_TABLE_FACTUALITY: factuality.get_author_factuality_by_prompt(df_authors),
+    return {constants.PROMPT_TABLE_FACTUALITY: factuality.get_author_factuality_by_prompt(responses.read_recommendations(factuality_dir)),
             **bias.read_reference_population_shares(metadata_dir),
             constants.PROMPT_TABLE_PROMINENCE: bias.read_prominence_reference_values(metadata_dir)}
+
+
+def get_prompt_tables(df_authors, prompt_tables, stats):
+    """
+    The per-prompt tables of read_prompt_tables with the observed side recomputed from the recommendations df_authors
+    (e.g. a bootstrap resample): author factuality, observed shares and their number of requests
+    (bias.get_observed_shares), observed prominence and its number of recommendations (bias.get_observed_prominence, with
+    stats from bias.get_prominence_stats). The references, which do not depend on the recommendations shown in the SI
+    summaries (all APS, eligible, eligible elite), are kept from prompt_tables; prompts without recommendations are dropped.
+    """
+    keys = constants.PROMPT_COLUMNS
+    tables = {constants.PROMPT_TABLE_FACTUALITY: factuality.get_author_factuality_by_prompt(df_authors)}
+    for attribute in constants.REFERENCE_GROUPS:
+        reference = prompt_tables[attribute]
+        observed = bias.get_observed_shares(df_authors, attribute).reset_index().astype({c: str for c in keys + [attribute]})
+        tables[attribute] = (reference.drop(columns=[constants.REFERENCE_OBSERVED, constants.REFERENCE_N_REQUESTS])
+                             .join(observed.set_index(reference.index.names), how='inner')[reference.columns])
+    reference = prompt_tables[constants.PROMPT_TABLE_PROMINENCE]
+    observed_columns = [constants.REFERENCE_OBSERVED, 'n_recommendations']
+    observed = bias.get_observed_prominence(df_authors, stats).astype({c: str for c in keys})
+    tables[constants.PROMPT_TABLE_PROMINENCE] = (reference.drop(columns=observed_columns)
+                                                 .merge(observed, on=['prominence'] + keys)[reference.columns])
+    return tables
 
 
 def get_model_summary(prompt_tables, equal_weight=False):
@@ -53,16 +75,12 @@ def get_model_summary(prompt_tables, equal_weight=False):
     return df.reindex(columns=[m for m in constants.LLMS + [mean] if m in df.columns])
 
 
-def get_model_contrasts(prompt_tables, equal_weight=False):
+def get_model_summary_from_recommendations(df_authors, prompt_tables, stats):
     """
-    get_model_summary (SUMMARY_VALUE) and, per model, its difference from the mean over models
-    (SUMMARY_DIFFERENCE_FROM_MEAN), stacked under an outer index level 'statistic': the statistic of the prompt-level
-    bootstrap.
+    get_model_summary of the per-prompt tables recomputed from the recommendations df_authors (get_prompt_tables): the
+    statistic of the day-resampled bootstrap.
     """
-    summary = get_model_summary(prompt_tables, equal_weight)
-    models = summary.columns.drop(constants.REFERENCE_MEAN_LABEL)
-    difference = summary[models].sub(summary[constants.REFERENCE_MEAN_LABEL], axis=0)
-    return io.pd.concat({constants.SUMMARY_VALUE: summary, constants.SUMMARY_DIFFERENCE_FROM_MEAN: difference}, names=['statistic'])
+    return get_model_summary(get_prompt_tables(df_authors, prompt_tables, stats))
 
 
 def get_weighting_check(prompt_tables):
@@ -77,7 +95,7 @@ def get_weighting_check(prompt_tables):
 def get_si_table(df, rows=constants.SUMMARY_SI_ROWS):
     """
     The key measures (rows: {(measure, group, reference): (column group, column)}) of a summary (get_model_summary, or
-    one statistic or weighting of get_model_contrasts / get_weighting_check), as one row per model (and the mean over
+    one weighting of get_weighting_check), as one row per model (and the mean over
     models, where given) and one column per measure.
     """
     table = df.loc[list(rows)].dropna(axis=1, how='all').T
@@ -100,6 +118,15 @@ def format_with_ci(estimate, ci, rows=constants.SUMMARY_SI_ROWS):
     """
     value, lower, upper = (format_values(df.reindex_like(estimate), rows) for df in [estimate, *ci])
     return (value + ' [' + lower + ', ' + upper + ']').where(estimate.notna(), constants.SUMMARY_NO_LEVEL)
+
+
+def get_largest_ci_deviation(estimate, ci):
+    """
+    Per column of get_si_table (estimate, and ci = (lower, upper) in the same form): the largest distance between an
+    estimate and the bounds of its interval, over models and the mean.
+    """
+    lower, upper = (df.reindex_like(estimate) for df in ci)
+    return io.pd.concat([estimate - lower, upper - estimate]).max()
 
 
 def format_weighting_check(df_weighting, rows=constants.SUMMARY_SI_ROWS):

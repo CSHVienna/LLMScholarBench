@@ -70,15 +70,27 @@
         python postprocessing/batch_bootstrap.py --analysis correction --factuality_dir ../results/factuality --aps_oa_data_tar_gz ../../APS/data/final_dataset.tar.gz --annotation_dir ../../APS/results/annotations/evaluation --output_dir ../results/metadata
 
 
-    5.3 Bootstrap confidence intervals of the per-model summaries across prompts (Appendix B, robustness across prompts): resamples task parameters within each task, paired across models. Needs 5.1.
-        Outputs results/metadata/app_model_summary_prompt_ci.csv
+    5.3 Bootstrap confidence intervals of the per-model summaries (Appendix B, robustness): the prompts are fixed, and the days of the experiment are resampled, with all their requests and the same days for every prompt and model. Needs 5.1.
+        Outputs results/metadata/app_model_summary_dates_ci.csv
 
-        python postprocessing/batch_bootstrap.py --analysis prompts --factuality_dir ../results/factuality --metadata_dir ../results/metadata --output_dir ../results/metadata
+        python postprocessing/batch_bootstrap.py --analysis dates --factuality_dir ../results/factuality --aps_oa_data_tar_gz ../../APS/data/final_dataset.tar.gz --metadata_dir ../results/metadata --output_dir ../results/metadata
+
+
+    5.4 Sensitivity of factuality (Appendix A.4 and B.3.3): (i) every recommended name not matched to an APS author is matched again, with the same record linkage, to the APS authors (APS papers up to 2025) of a newer local OpenAlex dump (DuckDB, opened read only), and classified (best match has APS papers only after 2020, has APS papers before 2021 but was missed by our matching, or no APS author); (ii) the seniority check "Then" (first to last APS paper) is recomputed with APS papers up to 2025; (iii) the seniority checks are recomputed with other career-stage thresholds (FACTUALITY_SENIORITY_THRESHOLDS).
+        Outputs results/metadata/factuality_sensitivity_{unmatched_names,unmatched_shares,seniority_data,seniority_thresholds}.csv
+
+        python postprocessing/batch_factuality_sensitivity.py --factuality_dir ../results/factuality --openalex_db_fn /data/datasets/openalex/openalex_20260923.duckdb --output_dir ../results/metadata
+
+
+    5.5 Similarity of the twins to their reference (Appendix B, similarity): for the four references who are APS scientists (famous and random, female and male), the similarity between the reference and the recommended scholars (cosine in the PCA space, and its percentile rank among all APS authors), compared with random APS authors and with random authors among the reference's 100 nearest neighbours (the twins eligible pool of 5.1). Needs the PCA model of the APS pipeline.
+        Outputs results/metadata/twins_reference_similarity.csv
+
+        python postprocessing/batch_twins_similarity.py --factuality_dir ../results/factuality --aps_oa_data_tar_gz ../../APS/data/final_dataset.tar.gz --augmented_aps_dir ../../APS/results/augmented_aps --twins_config_fn ../../LLMCaller/config/twin_scientists_config.json --output_dir ../results/metadata
 
 
 6. Plots and tables
 
-    6.1 Validity
+    6.1 Validity (including the share of usable requests per task parameter, postprocessing/validity.py)
 
         notebooks/1_basic_stats.ipynb
 
@@ -98,10 +110,10 @@
 
         notebooks/5_prestige.ipynb
 
-    6.6 Similarity
+    6.6 Similarity (the similarity to the twins reference needs 5.5)
 
         notebooks/6_similarity.ipynb
 
-    6.7 Per-model summaries: prompt-level intervals and equal weighting of task parameters (needs 5.1 and 5.3)
+    6.7 Per-model summaries: day-resampled intervals and equal weighting of task parameters (needs 5.1 and 5.3)
 
         notebooks/7_model_summary.ipynb

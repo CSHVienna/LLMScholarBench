@@ -1,7 +1,7 @@
 # export PYTHONPATH="${PYTHONPATH}:."
 """
 Reference populations of the bias analyses (Section 3.6, Figs. 6-7, Appendix B.5), saved to output_dir and read by the
-notebooks (4_demographics, 5_prestige, 7_model_summary) and by batch_bootstrap.py --analysis prompts:
+notebooks (4_demographics, 5_prestige, 7_model_summary) and by batch_bootstrap.py --analysis dates:
 - REFERENCE_POPULATIONS_FN (per attribute): per model x task_param and demographic label, the observed share and the
   shares in all APS, in the eligible pool, and in the eligible pool matched on prominence (get_reference_population_shares).
 - PROMINENCE_REFERENCE_VALUES_FN: per model x task_param and prominence metric, the observed mean and the means in all
@@ -13,6 +13,7 @@ import argparse
 
 from libs import io
 from libs import constants
+from libs import responses
 from libs.factuality import twins
 from libs.metrics.pca_similarity import PCASimilarityModel
 from postprocessing import bias
@@ -20,11 +21,8 @@ from postprocessing import bias
 
 def run(factuality_dir: str, aps_oa_data_tar_gz: str, disciplines_dir: str, augmented_aps_dir: str, twins_config_fn: str, output_dir: str):
     # recommendations, and APS authors: scholarly metrics (with the APS ranking percentiles), demographics, disciplines
-    df_llm_authors = io.pd.concat([io.read_csv(io.path_join(factuality_dir, f"{model}_author.csv"), index_col=0)
-                                   for model in constants.LLMS], ignore_index=True)
-    df_all_authors_stats = (io.read_file_from_tar_gz_as_dataframe(aps_oa_data_tar_gz, constants.APS_OA_AUTHORS_STATS_FN)
-                            .merge(io.read_file_from_tar_gz_as_dataframe(aps_oa_data_tar_gz, constants.APS_OA_AUTHOR_STATS_FN), on='id_author', how='left')
-                            .rename(columns={'id_author': 'id_author_oa'}))
+    df_llm_authors = responses.read_recommendations(factuality_dir)
+    df_all_authors_stats = bias.read_all_authors_stats(aps_oa_data_tar_gz)
     df_all_authors_demographics = io.read_file_from_tar_gz_as_dataframe(aps_oa_data_tar_gz, constants.APS_OA_AUTHORS_DEMOGRAPHICS_FN)
     df_authors_disciplines = io.read_csv(io.path_join(disciplines_dir, constants.APS_OA_AUTHORS_DISCIPLINES_FN))
 

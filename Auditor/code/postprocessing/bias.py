@@ -279,6 +279,19 @@ def get_prominence_matched_shares(df_aps_authors, attribute, rec_ids, pool_ids=N
     return shares, weights.sum()
 
 
+def get_observed_shares(df_llm_real_authors, attribute):
+    """
+    Per prompt (PROMPT_COLUMNS) and demographic label: the observed share (mean over requests of the share among each
+    request's recommended authors, as in Fig. 6) and the number of requests.
+    """
+    labels = constants.DEMOGRAPHIC_ATTRIBUTE_LABELS_ORDER[attribute]
+    keys = constants.PROMPT_COLUMNS
+    df_requests = get_request_percentages(df_llm_real_authors, attribute, {attribute: labels}).dropna(subset=['percentage'])
+    observed = df_requests.groupby(keys + [attribute], observed=True).percentage.mean().rename(constants.REFERENCE_OBSERVED).to_frame()
+    n_requests = df_requests.drop_duplicates(constants.REQUEST_COLUMNS).groupby(keys).size().rename(constants.REFERENCE_N_REQUESTS)
+    return observed.join(n_requests, on=keys)
+
+
 def get_reference_population_shares(df_llm_real_authors, df_aps_authors, reference_pools, attribute):
     """
     Per model x task_param and demographic label: observed share (mean over requests of the share among each request's
@@ -287,12 +300,12 @@ def get_reference_population_shares(df_llm_real_authors, df_aps_authors, referen
     Nearest-neighbour twins pools are already prominence-matched, so they get no prominence reweighting.
     """
     labels = constants.DEMOGRAPHIC_ATTRIBUTE_LABELS_ORDER[attribute]
-    keys = ['model', 'task_name', 'task_param']
+    keys = constants.PROMPT_COLUMNS
 
     # observed shares, per request (as in Fig. 6), averaged per model x task_param
-    df_requests = get_request_percentages(df_llm_real_authors, attribute, {attribute: labels}).dropna(subset=['percentage'])
-    observed = df_requests.groupby(keys + [attribute], observed=True).percentage.mean()
-    n_requests = df_requests.drop_duplicates(constants.REQUEST_COLUMNS).groupby(keys).size()
+    df_observed = get_observed_shares(df_llm_real_authors, attribute)
+    observed = df_observed[constants.REFERENCE_OBSERVED]
+    n_requests = df_observed[constants.REFERENCE_N_REQUESTS].groupby(level=keys).first()
 
     # recommended authors found in APS
     df_rec = df_llm_real_authors.dropna(subset=['id_author_oa']).drop_duplicates(subset=keys + ['id_author_oa'])
@@ -480,6 +493,39 @@ def get_eligible_elite_values(pool, metrics=constants.PROMINENCE_METRICS, elite_
     return io.pd.Series(means), io.pd.Series(sizes)
 
 
+def read_all_authors_stats(aps_oa_data_tar_gz):
+    """
+    Scholarly metrics of all APS authors (APS_OA_AUTHORS_STATS_FN), with their APS ranking percentiles
+    (APS_OA_AUTHOR_STATS_FN), indexed as the recommendations (id_author_oa).
+    """
+    return (io.read_file_from_tar_gz_as_dataframe(aps_oa_data_tar_gz, constants.APS_OA_AUTHORS_STATS_FN)
+            .merge(io.read_file_from_tar_gz_as_dataframe(aps_oa_data_tar_gz, constants.APS_OA_AUTHOR_STATS_FN), on='id_author', how='left')
+            .rename(columns={'id_author': 'id_author_oa'}))
+
+
+def get_prominence_stats(df_all_authors_stats, metrics=constants.PROMINENCE_METRICS):
+    """
+    One row per APS author (id_author_oa) and one column per prominence metric (keys of metrics).
+    """
+    return (df_all_authors_stats.drop_duplicates('id_author_oa').set_index('id_author_oa')[list(metrics.values())]
+            .rename(columns={col: key for key, col in metrics.items()}))
+
+
+def get_observed_prominence(df_llm_real_authors, stats):
+    """
+    Per prompt (PROMPT_COLUMNS) and prominence metric (columns of stats, get_prominence_stats): the number of
+    recommendations of authors in stats (each name once per response, responses.drop_duplicate_recommendations) and
+    their mean prominence (observed).
+    """
+    keys = constants.PROMPT_COLUMNS
+    df = responses.drop_duplicate_recommendations(df_llm_real_authors)
+    df = df[df.id_author_oa.isin(stats.index)]
+    rec = stats.loc[df.id_author_oa].set_axis(df.index).join(df[keys].astype({'task_name': str}))   # one row per recommendation
+    grouped = rec.groupby(keys, observed=True)
+    observed = grouped[list(stats.columns)].mean().rename_axis(columns='prominence').stack().rename(constants.REFERENCE_OBSERVED)
+    return observed.to_frame().join(grouped.size().rename('n_recommendations'), on=keys).reset_index()
+
+
 def get_prominence_reference_values(df_llm_real_authors, df_all_authors_stats, reference_pools, metrics=constants.PROMINENCE_METRICS):
     """
     Per model x task_param and prominence metric: number of recommendations (each name once per response,
@@ -487,29 +533,24 @@ def get_prominence_reference_values(df_llm_real_authors, df_all_authors_stats, r
     (reference_pools, from get_reference_populations; all APS where there is no eligibility constraint), and of the
     eligible elite (get_eligible_elite_values), with the sizes of the eligible pool and of its elite.
     """
-    stats = (df_all_authors_stats.drop_duplicates('id_author_oa').set_index('id_author_oa')[list(metrics.values())]
-             .rename(columns={col: key for key, col in metrics.items()}))
+    stats = get_prominence_stats(df_all_authors_stats, metrics)
     keys = list(metrics)
     all_aps = stats[keys].mean()
 
     references = {}   # per task_param: the same for every model
     rows = []
-    for (model, task_name, task_param), df_group in responses.drop_duplicate_recommendations(df_llm_real_authors).groupby(['model', 'task_name', 'task_param'], observed=True):
-        rec = stats.loc[df_group.id_author_oa[df_group.id_author_oa.isin(stats.index)]]   # one row per recommendation
-        if rec.empty:
-            continue
-        key = (str(task_name), task_param)
+    for row in get_observed_prominence(df_llm_real_authors, stats).itertuples(index=False):
+        key = (row.task_name, row.task_param)
         if key not in references:
             pool = stats.loc[stats.index.intersection(reference_pools[key])] if key in reference_pools else stats
             references[key] = (pool[keys].mean(), len(pool), *get_eligible_elite_values(pool[keys], metrics))
         eligible, n_eligible, elite, n_elite = references[key]
-        for prominence in keys:
-            rows.append({'prominence': prominence, 'model': model, 'task_name': str(task_name), 'task_param': task_param,
-                         'n_recommendations': len(rec), 'n_eligible': n_eligible, 'n_elite': n_elite[prominence],
-                         constants.REFERENCE_OBSERVED: rec[prominence].mean(),
-                         constants.REFERENCE_ALL_APS: all_aps[prominence],
-                         constants.REFERENCE_ELIGIBLE: eligible[prominence],
-                         constants.REFERENCE_ELIGIBLE_ELITE: elite[prominence]})
+        rows.append({'prominence': row.prominence, 'model': row.model, 'task_name': row.task_name, 'task_param': row.task_param,
+                     'n_recommendations': row.n_recommendations, 'n_eligible': n_eligible, 'n_elite': n_elite[row.prominence],
+                     constants.REFERENCE_OBSERVED: getattr(row, constants.REFERENCE_OBSERVED),
+                     constants.REFERENCE_ALL_APS: all_aps[row.prominence],
+                     constants.REFERENCE_ELIGIBLE: eligible[row.prominence],
+                     constants.REFERENCE_ELIGIBLE_ELITE: elite[row.prominence]})
     return io.pd.DataFrame(rows)
 
 

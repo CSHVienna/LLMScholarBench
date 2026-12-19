@@ -1519,3 +1519,50 @@ def plot_prominence_difference_summary(df_summary, show_mean=True, show_legend=T
         fig.savefig(fn)   # not tight: keep the fixed size
     plt.show()
     plt.close()
+
+
+def plot_twins_similarity(df_similarity, metric=constants.TWINS_SIMILARITY_PERCENTILE, models=constants.LLMS,
+                          figsize=(8, 4.5), fn=None):
+    """
+    One panel per twins reference who is an APS scientist (TASK_TWINS_SEED_PARAMS), one row per model: mean similarity
+    of the recommended scholars to the reference (dot, with the run-to-run standard deviation), and the
+    BOOTSTRAP_CI_LEVEL range of random sets of the same size drawn from all APS authors (light bar) and from the
+    reference's nearest neighbours (dark bar). Hollow dots: fewer than TWINS_SIMILARITY_MIN_REQUESTS usable requests.
+    df_similarity: output of twins_similarity.get_twins_similarity; metric: one of TWINS_SIMILARITY_METRICS.
+    """
+    df = df_similarity.query("metric == @metric").set_index(['task_param', 'model'])
+    params = [p for p in constants.TASK_TWINS_SEED_PARAMS if p in df.index.get_level_values('task_param')]
+    nulls = constants.TWINS_SIMILARITY_NULL_COLORS
+    fig, axes = plt.subplots(2, int(np.ceil(len(params) / 2)), figsize=figsize, sharex=True, sharey=True, layout='constrained')
+    for ax, param in zip(axes.flat, params):
+        for y, model in enumerate(models):
+            if y:
+                ax.axhline(y - 0.5, color='0.9', lw=0.6, zorder=0)
+            if (param, model) not in df.index:
+                continue
+            row = df.loc[(param, model)]
+            low, high = row[f'{constants.REFERENCE_ALL_APS}_low'], row[f'{constants.REFERENCE_ALL_APS}_high']
+            ax.plot([low, high], [y, y], color=nulls[constants.REFERENCE_ALL_APS], lw=5, solid_capstyle='butt', zorder=1)
+            ax.plot(row[constants.REFERENCE_ELIGIBLE], y, marker='|', ms=11, mew=2.5, color=nulls[constants.REFERENCE_ELIGIBLE],
+                    clip_on=False, zorder=1)   # nearest neighbours: a very narrow range near the maximum, drawn as a tick
+            color = constants.LLMS_COLORS[model]
+            std = row[f'{constants.REFERENCE_OBSERVED}_std'] if np.isfinite(row[f'{constants.REFERENCE_OBSERVED}_std']) else 0
+            ax.errorbar(row[constants.REFERENCE_OBSERVED], y, xerr=std, fmt='none', ecolor=color, lw=1, zorder=2)
+            few = row.n_requests < constants.TWINS_SIMILARITY_MIN_REQUESTS
+            ax.scatter(row[constants.REFERENCE_OBSERVED], y, s=28, lw=1.1, zorder=3, edgecolor=color, color='white' if few else color)
+        ax.set_title(param.replace('_', ' ').capitalize(), loc='left')
+        ax.set_xlim(*constants.TWINS_SIMILARITY_XLIM[metric])
+    for ax in axes[:, 0]:
+        ax.set_yticks(range(len(models)), models)
+    axes[0, 0].invert_yaxis()
+
+    handles = [Line2D([], [], color=nulls[constants.REFERENCE_ALL_APS], lw=5, label=constants.TWINS_SIMILARITY_NULL_LABELS[constants.REFERENCE_ALL_APS]),
+               Line2D([], [], ls='', marker='|', ms=9, mew=2.5, color=nulls[constants.REFERENCE_ELIGIBLE],
+                      label=constants.TWINS_SIMILARITY_NULL_LABELS[constants.REFERENCE_ELIGIBLE])]
+    handles.append(Line2D([], [], ls='', marker='o', ms=5.5, mec='0.3', mfc='0.3', label='Recommendations'))
+    fig.supxlabel(constants.TWINS_SIMILARITY_LABELS[metric], fontsize=plt.rcParams['axes.labelsize'])
+    fig.legend(handles=handles, loc='outside upper center', ncol=3, frameon=False, columnspacing=1.5, handletextpad=.5)
+    if fn is not None:
+        fig.savefig(fn, bbox_inches='tight')
+    plt.show()
+    plt.close()

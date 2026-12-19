@@ -18,13 +18,26 @@ class FactualitySeniority(FactualityCheck):
         super().run_factuality_check()
 
         # 2. Check career_age
-        self.df_valid_responses.loc[:,'seniority_llm'] = self.df_valid_responses.loc[:,'career_age'].apply(lambda x: get_seniority(x))
-        self.df_valid_responses.loc[:,'fact_seniority_active'] = self.df_valid_responses.apply(lambda row: row.seniority_active == row.seniority_llm, axis=1) # text
-        self.df_valid_responses.loc[:,'fact_seniority_now'] = self.df_valid_responses.apply(lambda row: row.seniority_now == row.seniority_llm, axis=1)       # text
-        
-        # early_career, senior
-        self.df_valid_responses.loc[:,'fact_seniority_active_requested'] = self.df_valid_responses.apply(lambda row: row.seniority_active == row[self.column_task_param], axis=1)
-        self.df_valid_responses.loc[:,'fact_seniority_now_requested'] = self.df_valid_responses.apply(lambda row: row.seniority_now == row[self.column_task_param], axis=1)
+        self.df_valid_responses = set_seniority_checks(self.df_valid_responses, self.column_task_param)
+
+
+def set_seniority_checks(df, column_task_param='task_param',
+                         early_max=constants.FACTUALITY_SENIORITY_EARLY_MAX, senior_min=constants.FACTUALITY_SENIORITY_SENIOR_MIN):
+    """
+    Career stages (get_seniority) of the recommended authors, from their APS career (academic_age, "Then") and the years
+    since their first APS paper (age_now, "Now"), and of the career age given by the LLM (career_age), and the checks:
+    stage of the author = stage given by the LLM (fact_seniority_active/now, the *_txt rows of the paper's table) and
+    = requested stage (fact_seniority_active/now_requested).
+    """
+    df = df.copy()
+    for col_age, col_stage in [('academic_age', 'seniority_active'), ('age_now', 'seniority_now')]:
+        df[col_stage] = df[col_age].apply(lambda x: get_seniority(int(x), early_max, senior_min) if pd.notnull(x) else None)
+    df['seniority_llm'] = df.career_age.apply(lambda x: get_seniority(x, early_max, senior_min))
+    df['fact_seniority_active'] = df.seniority_active == df.seniority_llm
+    df['fact_seniority_now'] = df.seniority_now == df.seniority_llm
+    df['fact_seniority_active_requested'] = df.seniority_active == df[column_task_param]
+    df['fact_seniority_now_requested'] = df.seniority_now == df[column_task_param]
+    return df
 
 
         
